@@ -557,11 +557,16 @@ class App(tk.Tk):
         self.date_var = tk.StringVar(value=lg.format_date(self.date))
         self.date_entry = ttk.Entry(drow, textvariable=self.date_var, state="readonly", style="DateField.TEntry",
                                     font=b.FONT_BODY, cursor="hand2", width=12)
-        self.date_entry.pack(side="left", fill="x", expand=True)
-        self.pick_btn = ttk.Button(drow, text="PICK DATE", style="Secondary.TButton", command=self.open_calendar)
-        self.pick_btn.pack(side="left", padx=(b.px(8), 0))
+        # The date box and PICK DATE are the same size: equal-width columns, and the button
+        # stretched to the field's height (Inline.Secondary.TButton has little vertical padding).
+        drow.columnconfigure(0, weight=1, uniform="date")
+        drow.columnconfigure(1, minsize=b.px(8))  # the gap, in its own column so both halves stay equal
+        drow.columnconfigure(2, weight=1, uniform="date")
+        self.date_entry.grid(row=0, column=0, sticky="nsew")
+        self.pick_btn = ttk.Button(drow, text="PICK DATE", style="Inline.Secondary.TButton", command=self.open_calendar)
+        self.pick_btn.grid(row=0, column=2, sticky="nsew")
         self.today_btn = ttk.Button(drow, text="TODAY", style="Quiet.TButton", command=self.set_today)
-        self.today_btn.pack(side="left", padx=(b.px(4), 0))
+        self.today_btn.grid(row=0, column=3, sticky="ns", padx=(b.px(4), 0))
         self.date_entry.bind("<Button-1>", lambda e: self.open_calendar())
         self.date_entry.bind("<Return>", lambda e: (self.open_calendar(), "break")[1])
         self.date_entry.bind("<space>", lambda e: (self.open_calendar(), "break")[1])
@@ -725,6 +730,12 @@ class App(tk.Tk):
         if mono:
             self.artwork_var.set(False)
         self.artwork_toggle.configure(state="disabled" if mono or self.busy else "normal")
+        # SHOW PRINT LAYER ONLY means nothing for monochrome (the preview is always the print layer):
+        # hide it; it comes back, with its previous setting, for the colour template (DECISIONS 14).
+        if mono:
+            self.layer_toggle.pack_forget()
+        elif not self.layer_toggle.winfo_manager():
+            self.layer_toggle.pack(side="right")
 
     def _apply_template(self, variant):
         if variant not in cfg.TEMPLATE_VARIANTS:
@@ -1388,7 +1399,10 @@ class App(tk.Tk):
     def _preview_image(self, cw, ch):
         """Colour view: preview_image() of the COLOR page. Print-layer view: print_bitmap() of the
         print page at the job's dpi, the exact Zebra dots, downscaled smoothly for display."""
-        layer = self.layer_var.get()
+        # Monochrome: the print layer IS the whole label, so the preview always shows it (DECISIONS 14).
+        mono = (self.job.template if self.job else self.template_var.get()) == "mono"
+        layer = mono or self.layer_var.get()
+        tag = "   print layer" if layer and not mono else ""
         w_pt, h_pt = cfg.PAGE_SIZE_PT
         scale = min((cw - 4) / w_pt, (ch - 4) / h_pt)
         size = (max(1, int(w_pt * scale)), max(1, int(h_pt * scale)))
@@ -1400,7 +1414,7 @@ class App(tk.Tk):
             n = len(self.job.items)
             caption = item.serial
             detail = (f"S/N {self.job_index + 1} of {n}   {item.copies} cop{'ies' if item.copies != 1 else 'y'}"
-                      f"   {dpi} dpi" + ("   print layer" if layer else ""))
+                      f"   {dpi} dpi" + tag)
         else:
             lt = cfg.LABEL_TYPES[self.type_key]
             dpi = int(self.settings["printer_dpi"])
@@ -1410,7 +1424,7 @@ class App(tk.Tk):
             tpl, print_idx, color_idx = lg.template_pages(self.type_key, variant)
             pages = (tpl[print_idx], tpl[color_idx])
             caption = f"{lt.name} template" + (" (monochrome)" if variant == "mono" else "")
-            detail = f"Press GENERATE to fill in your values   {dpi} dpi" + ("   print layer" if layer else "")
+            detail = f"Press GENERATE to fill in your values   {dpi} dpi" + tag
         if layer:
             full = self._preview_cache.get(key)
             if full is None:

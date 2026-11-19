@@ -437,6 +437,15 @@ def test_template_buttons(a, monkeypatch):
     assert "Plain white labels" in a.template_hint.cget("text")
     assert str(a.artwork_toggle.cget("state")) == "disabled" and not a.artwork_var.get()
     assert "monochrome" in a.preview_caption.cget("text")
+    # DECISIONS 14: no SHOW PRINT LAYER ONLY for monochrome; the preview is always the print layer
+    assert not a.layer_toggle.winfo_manager()
+    calls = []
+    real = appmod.lg.print_bitmap
+    monkeypatch.setattr(appmod.lg, "print_bitmap", lambda page, dpi=300: calls.append(dpi) or real(page, dpi))
+    a._preview_cache.clear()
+    a._redraw_preview()
+    assert calls, "monochrome preview must come from print_bitmap"
+    assert "print layer" not in a.preview_detail.cget("text")
     a.generate()
     wait_job(a)
     assert a.job.template == "mono" and str(a.artwork_toggle.cget("state")) == "disabled"
@@ -452,6 +461,7 @@ def test_template_buttons(a, monkeypatch):
     a.template_btns["color"].invoke()
     pump(a)
     assert a.settings["template"] == "color" and str(a.artwork_toggle.cget("state")) != "disabled"
+    assert a.layer_toggle.winfo_manager() == "pack"  # back for the colour template
 
 
 

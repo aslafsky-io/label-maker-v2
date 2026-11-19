@@ -111,9 +111,12 @@ def apply(root, mode):
         s.element_create("Plain.Combobox.downarrow", "from", "default", "Combobox.downarrow")
     except tk.TclError:
         pass  # already created in this interpreter (apply() runs again on an appearance change)
-    s.layout("TCombobox", [("Combobox.field", {"sticky": "nswe", "children": [
-        ("Plain.Combobox.downarrow", {"side": "right", "sticky": ""}),
+    # The frame is clam's "Entry.field", not "Combobox.field": clam's combobox field leaves out its
+    # right border (the stock arrow button normally supplies it), so with the arrow inside the field
+    # the right edge was missing whenever the combobox was not focused (DECISIONS 15).
+    s.layout("TCombobox", [("Entry.field", {"sticky": "nswe", "children": [
         ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [
+            ("Plain.Combobox.downarrow", {"side": "right", "sticky": ""}),
             ("Combobox.textarea", {"sticky": "nswe"})]})]})])
     s.configure("TCombobox", background=r["field"], arrowcolor=r["text"], relief="flat", borderwidth=0)
     s.map("TCombobox", **field_map,
@@ -159,6 +162,9 @@ def apply(root, mode):
           lightcolor=[("pressed", r["window"]), ("active", r["window"])],
           darkcolor=[("pressed", r["window"]), ("active", r["window"])])
     # Same secondary button on the preview panel (Save PDF, Open PDF, Print, Printer setup).
+    # Inline.Secondary.TButton: a secondary button that sits beside a field and matches its height
+    # (PICK DATE); low vertical padding, then stretched to the field's height by the layout.
+    s.configure("Inline.Secondary.TButton", padding=_p(10, 1))
     s.configure("PanelSecondary.TButton", background=r["panel"], foreground=r["muted"], bordercolor=r["border"],
                 lightcolor=r["panel"], darkcolor=r["panel"])
     s.map("PanelSecondary.TButton",

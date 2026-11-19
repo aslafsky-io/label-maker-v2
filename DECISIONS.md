@@ -807,3 +807,20 @@ The project now lives in the git repository `label-maker-v2\label-maker-v2\` (Ad
 - `assets\monochrome-labels.pdf` after the fix: 217,189 bytes, SHA-256 `362b5ff13c64d3fc86df2c036ab31655dc891f37e51da78fdf1df4e3f919cf50` (was 123,432 bytes, `15eaae59…`, section 11.1). The wordmark image (198 x 112 px) is unchanged.
 - **If the monochrome PDF is re-exported from InDesign:** set the export's image compression to *Do Not Downsample* for colour/greyscale images, or run `toolsix_mono_logo.py` again afterwards. The new test `test_mono_logo_is_full_resolution` fails if a low-resolution logo comes back.
 - 135 tests pass; the .exe was rebuilt with the fixed template.
+
+---
+
+## 14. Monochrome preview: print layer only (Adam, 19 Nov 2026)
+
+**Decision (Adam):** for monochrome, the print layer is the only view ever needed, so the SHOW PRINT LAYER ONLY button is removed for monochrome previews.
+
+- With MONOCHROME chosen (or a monochrome job generated) the preview always shows `labelgen.print_bitmap()` of the label: the exact 1-bit dots the Zebra prints, downscaled for display. The caption no longer adds "print layer" (it is the only view).
+- SHOW PRINT LAYER ONLY is hidden (not just disabled) while MONOCHROME is chosen, and comes back with its previous on/off setting when COLOR is chosen. PDF WITH ARTWORK stays visible but disabled for monochrome (section 11.4).
+- Test: `test_template_buttons` checks the button is hidden, the monochrome preview comes from `print_bitmap`, and the button returns for COLOR.
+
+---
+
+## 15. Small layout fixes (Adam, 19 Nov 2026)
+
+- **PICK DATE matches the date box:** the date box and PICK DATE share the row in two equal columns with an 8 px gap column between them (so the gap doesn't come out of either), and the button uses `Inline.Secondary.TButton` (low vertical padding) stretched to the field's height. Measured: 144 x 30 and 145 x 30 px at 100 %, 214 x 43 and 215 x 43 px at 150 %. TODAY stays a quiet button at the end of the row.
+- **Combobox right border:** after the arrow was moved inside the field (8.1), comboboxes showed no right border line while not focused (most visible on APPEARANCE). Cause: clam's `Combobox.field` element leaves out its right border because the stock arrow button normally draws it. `TCombobox` now uses clam's `Entry.field` as its frame (all four sides), with the plain arrow inside `Combobox.padding`. Checked: all four sides drawn at rest, focused and disabled, both appearances, for APPEARANCE and LABEL TYPE (the PRINTER SETUP printer list uses the same style).
