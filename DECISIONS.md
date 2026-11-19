@@ -31,8 +31,8 @@ The app as finished in Prompt 5. Details and reasons are in the numbered section
 | Runtime dependencies (`requirements.txt`) | Python 3.11.9; pymupdf 2.1, numpy 2.4.6, pillow 13.0.0, qrcode 8.2, tkcalendar 1.6.1, babel 2.18.0, pywin32 312 | 9.4 |
 | Development dependencies (`requirements-dev.txt`) | + pytest 9.2.0, opencv-python-headless 5.1.0.95, fonttools 4.68.0, pyinstaller 6.22.3, pyinstaller-hooks-contrib 2026.10 | 9.4 |
 | Print templates | **Color** (default): `assets\Thermal Labels.pdf`, pre-printed color roll, the Zebra prints the PRINT LAYER page. **Monochrome**: `assets\monochrome-labels.pdf` (pages CF 0, Ink 1, PEEK 2), plain white labels, the Zebra prints the whole page. Chosen with the PRINT TEMPLATE buttons, remembered | 11 |
-| Tests | 134 (73 engine, 26 window, 35 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10, 11, 12 |
-| The .exe | `dist\IO Label Maker.exe`, **47.1 MB** (with the monochrome templates, section 11), built by `build.bat` from `label_maker.spec`; icon `assets\io-label-maker.ico` | 9 |
+| Tests | 135 (74 engine, 26 window, 35 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10, 11, 12, 13 |
+| The .exe | `dist\IO Label Maker.exe`, **47.2 MB** (with the monochrome templates, sections 11 and 13), built by `build.bat` from `label_maker.spec`; icon `assets\io-label-maker.ico` | 9 |
 
 
 ---
@@ -793,3 +793,17 @@ The project now lives in the git repository `label-maker-v2\label-maker-v2\` (Ad
 - **On launch:** the last label type is selected (as before) and its entries are filled in; the live checks run straight away, so a complete, valid set of entries shows its S/N range and GENERATE is enabled immediately.
 - **Robustness:** unknown label types or field names, non-string values, over-long text and non-digit counts in the file are dropped when it is read (that field then starts blank or at 1). The 40-character cap and every check still apply to restored text.
 - **Tests:** +3 window tests (first run blank, per-type memory and restart restore with the date at today, bad stored values dropped); the window-test fixture now uses a fresh settings folder per test. The .exe self-test's restart phase checks that Carbon Fiber's entries came back. 134 tests pass.
+
+---
+
+## 13. Monochrome logo resolution fix (Adam, 19 Nov 2026)
+
+**Problem (Adam: "the monochrome logo looks off"):** on the monochrome templates the outline logo ("bug") looked cut off, its round sides flattened into straight edges.
+
+**Cause:** InDesign's PDF export downsampled the placed bug to **100 x 100 px** (300 ppi at its 23.96 pt / 8.45 mm size). The artwork's outer ring fills its canvas edge to edge (in Adam's 1444 px PNG it touches all four sides within about 1 px), so at 100 px the rightmost, leftmost, top and bottom parts of the ring each fall into the outermost pixel row or column and turn into straight runs of pixels. The source PNGs are not clipped, and neither is the placement (the PDF's clip rectangle equals the image's rectangle). The embedded image matched `HI RES - io_logo - color match.png` scaled to 100 px (same shape, same dark grey), not the Bold black version.
+
+**Fix:** `tools/fix_mono_logo.py` replaces that one image object (shared by all three pages) in `assets\monochrome-labels.pdf` with `HI RES - io_logo - color match.png` at its full **1444 x 1444 px**. The placement, clip and size in the page content are untouched, so the logo sits exactly where it was. It removes the helper image entry PyMuPDF's `replace_image` leaves in page 0's resources, and does nothing when run again. Result: smooth round ring on screen at any zoom, and at the Zebra's 300 dpi an even, round outline instead of flat sides.
+
+- `assets\monochrome-labels.pdf` after the fix: 217,189 bytes, SHA-256 `362b5ff13c64d3fc86df2c036ab31655dc891f37e51da78fdf1df4e3f919cf50` (was 123,432 bytes, `15eaae59…`, section 11.1). The wordmark image (198 x 112 px) is unchanged.
+- **If the monochrome PDF is re-exported from InDesign:** set the export's image compression to *Do Not Downsample* for colour/greyscale images, or run `toolsix_mono_logo.py` again afterwards. The new test `test_mono_logo_is_full_resolution` fails if a low-resolution logo comes back.
+- 135 tests pass; the .exe was rebuilt with the fixed template.

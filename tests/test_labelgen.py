@@ -394,3 +394,12 @@ def test_cli_mono(tmp_path):
     out = tmp_path / "m.pdf"
     assert lg.main(["--type", "ink", "--start", "4095", "--template", "mono", "--out", str(out)]) == 0
     assert len(fitz.open(out)[0].get_images()) == 2
+
+
+def test_mono_logo_is_full_resolution():
+    # DECISIONS 13: InDesign's export downsampled the outline logo to 100 px and its round edges
+    # flattened against the canvas; tools/fix_mono_logo.py puts the 1444 px artwork back.
+    doc = lg._template("mono")
+    for page in doc:
+        sizes = sorted(im[2] for im in page.get_images(full=True))
+        assert sizes[-1] >= 1000, f"page {page.number}: logo is only {sizes[-1]} px; run tools/fix_mono_logo.py"

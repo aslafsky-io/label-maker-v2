@@ -56,7 +56,7 @@ The templates are `assets\Thermal Labels.pdf` (color stock: six pages, each labe
 2. **Copy it to `assets\Thermal Labels.pdf`.**
 3. Run `.venv\Scripts\python tools\inspect_template.py`: writes `docs\inspection\report.json` and renders. Check field origins, frames, colours, the pre-printed element list and the black box margin.
 4. Run `.venv\Scripts\python tools\build_spacing_and_qr.py`: checks the field spacing against the kit font, re-exports `assets\kerning_kit_regular.json` and `assets\qr_modules_29x29.txt`. It stops with an error if a field is no longer set in kit Montserrat Regular with metric kerning.
-   For the monochrome PDF, check the same field origins, frames and the 246-rectangle QR on each page (DECISIONS 11.2); `tools\inspect_template.py` reads only the color PDF.
+   For the monochrome PDF, check the same field origins, frames and the 246-rectangle QR on each page (DECISIONS 11.2); `tools\inspect_template.py` reads only the color PDF. Export it with images **not downsampled** (InDesign: Compression → *Do Not Downsample*), or run `.venv\Scripts\python toolsix_mono_logo.py` afterwards to put the full-resolution logo back (DECISIONS 13).
 5. Update **`label_config.py`** with any changed page indexes (`mono_page` for the monochrome PDF), placeholders, origins, InDesign frames or QR position (all numbers come from step 3).
 6. Run the tests (`.venv\Scripts\python -m pytest -q`): the placeholder round trip compares each field with the new template.
 7. Record the new PDF's size, date and SHA-256 and any changed numbers in DECISIONS.md, then run `build.bat`.
