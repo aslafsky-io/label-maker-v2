@@ -21,7 +21,9 @@ appmod.prepare_process()
 
 
 @pytest.fixture
-def a():
+def a(monkeypatch):
+    # a fresh settings folder per test: remembered entries (DECISIONS 12) must not leak between tests
+    monkeypatch.setenv("LABELMAKER_SETTINGS_DIR", tempfile.mkdtemp(prefix="labelmaker-test-"))
     w = appmod.App()
     w.update()
     w.deiconify()
@@ -423,3 +425,98 @@ def test_cf_serial_box_takes_only_the_digits(a):
     a._apply_type("ink")
     pump(a)
     assert not a.serial_prefix_lbl.winfo_manager() and not a.serial_suffix_lbl.winfo_manager()
+
+
+def test_template_buttons(a, monkeypatch):
+    assert a.template_var.get() == "color"
+    assert str(a.artwork_toggle.cget("state")) != "disabled"
+    ready_job(a, count="1", per="1")
+    a.template_btns["mono"].invoke()
+    pump(a)
+    assert a.settings["template"] == "mono" and a.job is None  # labels made stale
+    assert "Plain white labels" in a.template_hint.cget("text")
+    assert str(a.artwork_toggle.cget("state")) == "disabled" and not a.artwork_var.get()
+    assert "monochrome" in a.preview_caption.cget("text")
+    a.generate()
+    wait_job(a)
+    assert a.job.template == "mono" and str(a.artwork_toggle.cget("state")) == "disabled"
+    sent = fake_printer(a, monkeypatch)
+    a.after(10, a.print_labels)
+    dlg = wait_dialog(a)
+    texts = [w.cget("text") for f in dlg.body.winfo_children() for w in f.winfo_children()
+             if w.winfo_class() == "TLabel"]
+    assert any(t.startswith("Monochrome: plain white labels") for t in texts)
+    dlg.cancel()
+    pump(a, 0.2)
+    assert sent == []
+    a.template_btns["color"].invoke()
+    pump(a)
+    assert a.settings["template"] == "color" and str(a.artwork_toggle.cget("state")) != "disabled"
+
+
+
+# ---------------------------------------------------------------- field memory (DECISIONS 12)
+def test_first_run_fields_blank(a):
+    assert a.settings["fields"] == {}
+    for key in ("ink", "peek", "cf"):
+        a._apply_type(key)
+        pump(a, 0.05)
+        assert a.serial_text() == "" and a._placeholder_on
+        assert a.count_var.get() == "1" and a.per_var.get() == "1"
+    assert a.batch_var.get() == "" and a.roll_var.get() == ""
+    assert a.roll_msg.kind != "error" and a.batch_msg.kind != "error"  # blank is not shouted at
+    assert a.date == dt.date.today()
+
+
+def test_fields_remembered_per_type_and_across_restart(a, monkeypatch):
+    a._apply_type("ink")
+    a._placeholder_clear()
+    a.serial_var.set("IS-4095")
+    a.count_var.set("3")
+    a.per_var.set("2")
+    a._set_date(dt.date(2026, 1, 1))
+    a._apply_type("cf")
+    assert a.serial_text() == "" and a.count_var.get() == "1"  # each type has its own entries
+    a._placeholder_clear()
+    a.serial_var.set("5001")
+    a.count_var.set("4")
+    a.per_var.set("5")
+    a.batch_var.set("A4-07-01")
+    a.roll_var.set("Engineering")
+    a._apply_type("ink")
+    assert (a.serial_text(), a.count_var.get(), a.per_var.get()) == ("IS-4095", "3", "2")
+    a._apply_type("cf")
+    a.destroy()  # closing saves
+    with open(a.settings.path, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    assert saved["fields"]["cf"] == {"start": "5001", "count": "4", "per": "5", "batch": "A4-07-01",
+                                     "roll": "Engineering"}
+    assert "date" not in json.dumps(saved["fields"])
+    b = appmod.App()  # same settings folder: a restart
+    try:
+        pump(b, 0.4)
+        assert b.type_key == "cf"
+        assert (b.serial_text(), b.count_var.get(), b.per_var.get(), b.batch_var.get(), b.roll_var.get()) ==             ("5001", "4", "5", "A4-07-01", "Engineering")
+        assert b.date == dt.date.today()  # never remembered
+        assert b.serial_msg.cget("text") == "FR-5001-1600 to FR-5004-1600"
+        assert str(b.generate_btn.cget("state")) == "normal"
+        b._apply_type("ink")
+        assert (b.serial_text(), b.count_var.get(), b.per_var.get()) == ("IS-4095", "3", "2")
+        b._apply_type("peek")
+        assert b.serial_text() == "" and b.count_var.get() == "1"
+    finally:
+        b.destroy()
+
+
+def test_bad_remembered_fields_are_dropped(monkeypatch, tmp_path):
+    monkeypatch.setenv("LABELMAKER_SETTINGS_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"label_type": "ink", "fields": {
+        "ink": {"start": "IS-4095", "count": "²", "per": 7, "date": "1/1/2020"},
+        "nope": {"start": "x"}, "cf": "junk"}}), encoding="utf-8")
+    w = appmod.App()
+    try:
+        pump(w, 0.3)
+        assert w.settings["fields"] == {"ink": {"start": "IS-4095"}}
+        assert (w.serial_text(), w.count_var.get(), w.per_var.get()) == ("IS-4095", "1", "1")
+    finally:
+        w.destroy()

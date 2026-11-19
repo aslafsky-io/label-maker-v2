@@ -44,9 +44,23 @@ def resource_path(rel):
     return os.path.join(base, rel)
 
 
-@lru_cache(maxsize=1)
-def _template():
-    return fitz.open(resource_path(cfg.TEMPLATE_PDF))
+@lru_cache(maxsize=2)
+def _template(variant="color"):
+    """The template PDF: "color" (COLOR + PRINT LAYER pairs) or "mono" (one full page per type)."""
+    if variant not in cfg.TEMPLATE_VARIANTS:
+        raise ValueError(f"Unknown template {variant!r}. Choose one of: {', '.join(cfg.TEMPLATE_VARIANTS)}.")
+    return fitz.open(resource_path(cfg.MONO_TEMPLATE_PDF if variant == "mono" else cfg.TEMPLATE_PDF))
+
+
+def template_pages(type_key, variant="color"):
+    """(document, print page index, preview page index) for a label type and template.
+
+    Colour: the PRINT LAYER page is printed on the pre-printed roll, the COLOR page is the preview.
+    Monochrome: one page is both: the Zebra prints the whole label on plain stock (DECISIONS 11)."""
+    lt = label_type(type_key)
+    if variant == "mono":
+        return _template("mono"), lt.mono_page, lt.mono_page
+    return _template(variant), lt.print_page, lt.color_page
 
 
 @lru_cache(maxsize=1)
@@ -367,6 +381,7 @@ class LabelJob:
     qr_dots_per_module: int
     _docs: tuple = field(default=(), repr=False)  # keeps the page-owning documents alive
     kind: str = "labels"                          # "labels" or "alignment" (alignment_job)
+    template: str = "color"                       # "color" (pre-printed roll) or "mono" (plain labels)
     params: dict = field(default_factory=dict, repr=False)  # build() arguments, for a rebuild at another dpi
 
     @property
@@ -405,36 +420,36 @@ def validate(type_key, start, serial_count=1, labels_per_serial=1, date=None, ba
 
 
 def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch=None, roll_id=None,
-          dpi=DEFAULT_DPI):
+          dpi=DEFAULT_DPI, template="color"):
     """Build one print-layer page and one COLOR page per unique S/N. Copies are a quantity, not pages."""
     lt = label_type(type_key)
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 100 <= dpi <= 600:
         raise ValueError("dpi must be a whole number from 100 to 600.")
     serials, values, warnings = validate(type_key, start, serial_count, labels_per_serial, date, batch, roll_id)
-    tpl = _template()
+    tpl, print_idx, color_idx = template_pages(type_key, template)
     print_doc, color_doc = fitz.open(), fitz.open()
     items, dots = [], None
     for serial in serials:
         v = dict(values, serial=serial)
         qr = _qr_for(type_key, v, dpi)
         dots = qr[1]
-        print_doc.insert_pdf(tpl, from_page=lt.print_page, to_page=lt.print_page)
-        color_doc.insert_pdf(tpl, from_page=lt.color_page, to_page=lt.color_page)
+        print_doc.insert_pdf(tpl, from_page=print_idx, to_page=print_idx)
+        color_doc.insert_pdf(tpl, from_page=color_idx, to_page=color_idx)
         pp, cp = print_doc[-1], color_doc[-1]
-        _copy_page_group(tpl[lt.print_page], pp)
-        _copy_page_group(tpl[lt.color_page], cp)
+        _copy_page_group(tpl[print_idx], pp)
+        _copy_page_group(tpl[color_idx], cp)
         _fill_page(pp, lt, v, qr + (dpi,), cfg.PRINT_RGB_COLOR)
         _fill_page(cp, lt, v, qr + (dpi,), cfg.TEXT_CMYK_COLOR)
         items.append(LabelItem(serial, labels_per_serial, v, pp.number, (print_doc, color_doc)))
     params = dict(type_key=type_key, start=start, serial_count=serial_count, labels_per_serial=labels_per_serial,
-                  date=date, batch=batch, roll_id=roll_id)
-    return LabelJob(type_key, dpi, items, warnings, dots, (print_doc, color_doc), params=params)
+                  date=date, batch=batch, roll_id=roll_id, template=template)
+    return LabelJob(type_key, dpi, items, warnings, dots, (print_doc, color_doc), params=params, template=template)
 
 
 def rebuild(job, dpi):
     """The same job built at another dpi (the QR is snapped per dpi, DECISIONS 5.9)."""
     if job.kind == "alignment":
-        return alignment_job(job.label_type, dpi)
+        return alignment_job(job.label_type, dpi, job.template)
     p = dict(job.params)
     return build(p.pop("type_key"), dpi=dpi, **p)
 
@@ -444,7 +459,7 @@ ALIGN_LINE_PT = 0.5                # about 2 dots at 300 dpi
 ALIGN_CROSS_ARM_PT = 3 * 72 / 25.4  # 3 mm each way
 
 
-def alignment_job(type_key, dpi=DEFAULT_DPI):
+def alignment_job(type_key, dpi=DEFAULT_DPI, template="color"):
     """One label of the type with its sample (placeholder) values, plus a thin black frame 1 mm
     inside the label edge and small crosshairs at each variable field's origin (left edge,
     baseline), so the operator can see how the black layer sits on the pre-printed art."""
@@ -452,7 +467,7 @@ def alignment_job(type_key, dpi=DEFAULT_DPI):
     sample = {f.key: f.placeholder for f in lt.fields}
     m, d, y = (int(x) for x in sample["date"].split("/")) if "date" in sample else (6, 18, 2026)
     job = build(type_key, sample["serial"], 1, 1, date=_dt.date(y, m, d), batch=sample.get("batch"),
-                roll_id=sample.get("roll_id"), dpi=dpi)
+                roll_id=sample.get("roll_id"), dpi=dpi, template=template)
     w, h = cfg.PAGE_SIZE_PT
     i = ALIGN_FRAME_INSET_PT
     for page, color in ((job.items[0].print_page, cfg.PRINT_RGB_COLOR),
@@ -474,7 +489,8 @@ def default_filename(job, with_artwork=False):
     lt = label_type(job.label_type)
     first, last = job.items[0].serial, job.items[-1].serial
     rng = first if first == last else f"{first}_to_{last}"
-    tag = "_artwork" if with_artwork else ""
+    tag = "_mono" if job.template == "mono" else ""
+    tag += "_artwork" if with_artwork and job.template != "mono" else ""
     return f"{lt.file_tag}_{rng}_x{job.items[0].copies}{tag}.pdf"
 
 
@@ -504,11 +520,20 @@ def print_render_rgb(page, dpi):
     return np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3).copy()
 
 
+PRINT_THRESHOLD = 128  # a pixel prints black when its luminance is below this (0-255)
+
+
 def print_bitmap(page, dpi=DEFAULT_DPI):
-    """1-bit image of what the Zebra prints: every non-white pixel becomes black (DECISIONS 2.4)."""
-    rgb = print_render_rgb(page, dpi)
-    white = (rgb == 255).all(axis=2)
-    return Image.fromarray(white)  # bool array -> mode "1", True = white
+    """1-bit image of what the Zebra prints (DECISIONS 2.4, 11.3).
+
+    Vector art renders with anti-aliasing off, so it holds only its own colours: white and the
+    template's near-blacks (#131313, #231f20, #333333, engine black), all far below the threshold, so
+    every one prints solid black. Raster images (the monochrome templates' logo) keep their smooth
+    edges; the mid-grey threshold gives them their drawn weight instead of fattening every soft edge.
+    """
+    rgb = print_render_rgb(page, dpi).astype(np.uint32)
+    lum = (rgb[..., 0] * 299 + rgb[..., 1] * 587 + rgb[..., 2] * 114) // 1000
+    return Image.fromarray(lum >= PRINT_THRESHOLD)  # bool array -> mode "1", True = white
 
 
 def preview_image(page, dpi=DEFAULT_DPI):
@@ -529,6 +554,8 @@ def main(argv=None):
     p.add_argument("--batch", help="Batch (Carbon Fiber)")
     p.add_argument("--roll", help="Roll ID (Carbon Fiber)")
     p.add_argument("--artwork", action="store_true", help="write the COLOR version instead of the print layer")
+    p.add_argument("--template", choices=cfg.TEMPLATE_VARIANTS, default="color",
+                   help="color = pre-printed roll (default); mono = plain labels, whole label printed")
     p.add_argument("--dpi", type=int, default=DEFAULT_DPI)
     p.add_argument("--out", help="output PDF path (default: output/<generated name>)")
     a = p.parse_args(argv)
@@ -537,7 +564,8 @@ def main(argv=None):
     except ValueError:
         p.error("--date must look like 2026-06-18")
     try:
-        job = build(a.type, a.start, a.serials, a.per, date=date, batch=a.batch, roll_id=a.roll, dpi=a.dpi)
+        job = build(a.type, a.start, a.serials, a.per, date=date, batch=a.batch, roll_id=a.roll, dpi=a.dpi,
+                    template=a.template)
     except ValueError as e:
         field_key = getattr(e, "field", None)
         print(f"Error{f' ({field_key})' if field_key else ''}: {e}", file=sys.stderr)

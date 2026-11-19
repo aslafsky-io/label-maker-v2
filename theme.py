@@ -188,7 +188,9 @@ def apply(root, mode):
           lightcolor=[("!focus", r["panel"])], darkcolor=[("!focus", r["panel"])])
 
     # ---- toggle (Checkbutton as a Toolbutton): on = Teal Quiet fill in a Teal frame
-    for name, bg in (("Toggle.Toolbutton", r["window"]), ("PanelToggle.Toolbutton", r["panel"])):
+    # Segment.Toolbutton: the two PRINT TEMPLATE radio buttons (DECISIONS 11.4), same look as a toggle.
+    for name, bg in (("Toggle.Toolbutton", r["window"]), ("PanelToggle.Toolbutton", r["panel"]),
+                     ("Segment.Toolbutton", r["window"])):
         # A toggle does something at rest, so it wears a box at rest (TK rules 6): solid relief always.
         s.configure(name, background=bg, foreground=r["muted"], bordercolor=r["border"], lightcolor=bg,
                     darkcolor=bg, padding=_p(12, 6), font=b.FONT_LABEL, focuscolor=r["focus"],

@@ -112,6 +112,10 @@ class Settings:
                 "printer_dpi": cfg.PRINTER_DPI,
                 # Printer setup (Prompt 4, DECISIONS 7.4). printer_name "" = pick the Zebra or the Windows
                 # default; print_mode "" = ZPL for a Zebra, driver otherwise.
+                "template": "color",  # "color" (pre-printed roll) or "mono" (plain labels), DECISIONS 11
+                # Last entries per label type (DECISIONS 12): {"ink": {"start": ..., "count": ..., "per": ...},
+                # "cf": {..., "batch": ..., "roll": ...}}. Empty on a new system; the date is never stored.
+                "fields": {},
                 "printer_name": "", "print_mode": "", "offset_x": 0, "offset_y": 0,
                 "rotate_180": False, "zpl_compression": "z64"}
 
@@ -137,6 +141,9 @@ class Settings:
             v = self.data[k]
             if isinstance(v, bool) or not isinstance(v, int) or abs(v) > 100:
                 self.data[k] = 0
+        self.data["fields"] = self._clean_fields(self.data["fields"])
+        if self.data["template"] not in cfg.TEMPLATE_VARIANTS:
+            self.data["template"] = "color"
         if self.data["print_mode"] not in ("", "zpl", "driver"):
             self.data["print_mode"] = ""
         if self.data["zpl_compression"] not in ("z64", "hex"):
@@ -144,6 +151,24 @@ class Settings:
         if not isinstance(self.data["printer_name"], str):
             self.data["printer_name"] = ""
         self.data["rotate_180"] = bool(self.data["rotate_180"])
+
+    @staticmethod
+    def _clean_fields(raw):
+        """Keep only known label types and field names, as strings of sensible length; anything
+        else from a hand-edited or old file is dropped (the field then starts blank / at 1)."""
+        out = {}
+        if not isinstance(raw, dict):
+            return out
+        limits = {"start": 20, "count": 3, "per": 2, "batch": cfg.FREE_TEXT_MAX_CHARS, "roll": cfg.FREE_TEXT_MAX_CHARS}
+        for key, vals in raw.items():
+            if key not in TYPE_ORDER or not isinstance(vals, dict):
+                continue
+            clean = {k: v for k, v in vals.items() if k in limits and isinstance(v, str) and len(v) <= limits[k]}
+            for k in ("count", "per"):
+                if k in clean and not (clean[k].isascii() and clean[k].isdigit()):
+                    del clean[k]
+            out[key] = clean
+        return out
 
     def __getitem__(self, key):
         return self.data[key]
@@ -270,6 +295,9 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.engine_lock = threading.Lock()  # PyMuPDF objects are used by one thread at a time
         self.sender = zebra.send_raw         # replaced by a fake in tests; nothing else sends
+        self._fields_mem = {k: dict(v) for k, v in self.settings["fields"].items()}  # DECISIONS 12
+        self._fields_after = None
+        self._restoring = False
         self._confirm_dialog = None
         self.busy = False
         self.job = None
@@ -293,7 +321,12 @@ class App(tk.Tk):
         self.after(3000, self._watch_system_theme)
 
     def destroy(self):
-        """Cancel pending timers first, so nothing fires into a destroyed interpreter."""
+        """Save the field entries, then cancel pending timers so nothing fires into a destroyed
+        interpreter."""
+        try:
+            self._flush_fields()
+        except Exception:  # noqa: BLE001 - saving is best effort, closing must not fail
+            pass
         try:
             for after_id in self.tk.splitlist(self.tk.call("after", "info")):
                 self.after_cancel(after_id)
@@ -421,6 +454,7 @@ class App(tk.Tk):
         self.preview.grid(row=0, column=1, sticky="nsew", padx=(b.px(b.PAD), 0))
         self._build_preview(self.preview)
         self._set_actions_enabled(False)
+        self._update_artwork_toggle()
 
     def _vcmd(self, fn):
         return (self.register(fn), "%P")
@@ -448,8 +482,27 @@ class App(tk.Tk):
         self.fields_area.pack(side="top", fill="both", expand=True, pady=(0, b.px(10)))
         f = self.fields_area.inner
 
+        # PRINT TEMPLATE: colour (pre-printed roll, black layer only) or monochrome (plain labels, the
+        # whole label printed). Two radio buttons in the toggle look, with the logo as the icon.
+        Caption(f, "Print template").pack(anchor="w")
+        seg = ttk.Frame(f)
+        seg.pack(fill="x", pady=(b.px(4), 0))
+        seg.columnconfigure(0, weight=1, uniform="seg")
+        seg.columnconfigure(1, weight=1, uniform="seg")
+        self.template_var = tk.StringVar(value=self.settings["template"])
+        self.template_btns = {}
+        for col, (value, text) in enumerate((("color", "COLOR"), ("mono", "MONOCHROME"))):
+            rb = ttk.Radiobutton(seg, text=text, value=value, variable=self.template_var, style="Segment.Toolbutton",
+                                 compound="left", command=lambda: self._apply_template(self.template_var.get()))
+            rb.grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else b.px(8), 0))
+            self.template_btns[value] = rb
+        self._load_template_icons()
+        self.template_hint = ttk.Label(f, text="", style="Hint.TLabel", wraplength=wrap, justify="left")
+        self.template_hint.pack(fill="x", pady=(b.px(3), 0))
+        self.template_hint.configure(text=self.TEMPLATE_HINTS[self.template_var.get()])
+
         # LABEL TYPE
-        Caption(f, "Label type").pack(anchor="w")
+        Caption(f, "Label type").pack(anchor="w", pady=(gap, 0))
         self.type_var = tk.StringVar()
         self.type_box = ttk.Combobox(f, textvariable=self.type_var, values=[TYPE_NAMES[k] for k in TYPE_ORDER],
                                      state="readonly")
@@ -529,7 +582,7 @@ class App(tk.Tk):
         self.roll_entry.pack(fill="x", pady=(b.px(4), 0))
         self.roll_msg = MessageLine(self.cf_group, self.roll_entry, wraplength=wrap)
         for key, entry, var in (("batch", self.batch_entry, self.batch_var), ("roll_id", self.roll_entry, self.roll_var)):
-            var.trace_add("write", lambda *a, k=key: (self.touched.add(k), self._changed(k)))
+            var.trace_add("write", lambda *a, k=key: (self._restoring or self.touched.add(k), self._changed(k)))
             entry.bind("<FocusOut>", lambda e, k=key: (self.touched.add(k), self._schedule_validate()))
 
         self.field_msgs = {"serial": self.serial_msg, "serial_count": self.counts_msg,
@@ -610,6 +663,7 @@ class App(tk.Tk):
         self.canvas.configure(bg=theme.roles(mode)["panel"])
         self.fields_area.set_mode(mode)
         self._load_mark()
+        self._load_template_icons()
         self._apply_titlebar()
         self._preview_cache.clear()
         self._redraw_preview()
@@ -625,6 +679,63 @@ class App(tk.Tk):
     def _type_key_from_name(self):
         name = self.type_var.get()
         return next(k for k, n in TYPE_NAMES.items() if n == name)
+
+    # ------------------------------------------------------------------ print template (DECISIONS 11)
+    TEMPLATE_HINTS = {
+        "color": "Pre-printed color roll: the Zebra prints only the black layer.",
+        "mono": "Plain white labels: the Zebra prints the whole label in black.",
+    }
+    TEMPLATE_NAMES = {"color": "Color: pre-printed roll, black layer only",
+                      "mono": "Monochrome: plain white labels, whole label printed"}
+
+    def _tinted(self, path, color, n):
+        """A logo PNG resized to n px; with color, recoloured from its alpha (a one-colour outline)."""
+        img = Image.open(path).convert("RGBA").resize((n, n), Image.LANCZOS)
+        if color:
+            solid = Image.new("RGBA", img.size, color)
+            solid.putalpha(img.getchannel("A"))
+            img = solid
+        return ImageTk.PhotoImage(img, master=self)
+
+    def _load_template_icons(self):
+        """Icons on the template buttons, per state: the colour mark on COLOR, the outline bug on
+        MONOCHROME in the button's text colour (muted at rest, light on the Teal Quiet 'on' fill)."""
+        r = theme.roles(self.mode)
+        n = b.px(18)
+        try:
+            col_rest = self._tinted(b.CIRCLE_MARK[self.mode], None, n)
+            col_on = self._tinted(b.CIRCLE_MARK["dark"], None, n)  # light artwork reads on Teal Quiet
+            bug_rest = self._tinted(b.MONO_BUG, r["muted"], n)
+            bug_on = self._tinted(b.MONO_BUG, r["toggle_on_text"], n)
+            bug_off = self._tinted(b.MONO_BUG, r["disabled"], n)
+        except (OSError, tk.TclError):
+            return
+        self._template_icons = (col_rest, col_on, bug_rest, bug_on, bug_off)
+        self.template_btns["color"].configure(image=(col_rest, "selected", col_on))
+        self.template_btns["mono"].configure(image=(bug_rest, "selected", bug_on, "disabled", bug_off))
+
+    def _update_template_hint(self):
+        self.template_hint.configure(text=self.TEMPLATE_HINTS[self.template_var.get()])
+        self._update_artwork_toggle()
+
+    def _update_artwork_toggle(self):
+        """PDF WITH ARTWORK only means something for the colour template; a monochrome label's print
+        layer already is the whole label."""
+        mono = self.template_var.get() == "mono"
+        if mono:
+            self.artwork_var.set(False)
+        self.artwork_toggle.configure(state="disabled" if mono or self.busy else "normal")
+
+    def _apply_template(self, variant):
+        if variant not in cfg.TEMPLATE_VARIANTS:
+            return
+        self.template_var.set(variant)
+        if variant != self.settings["template"]:
+            self.settings.set("template", variant)
+            self._invalidate_job()
+        self._update_template_hint()
+        self._preview_cache.clear()
+        self._schedule_redraw()
 
     def _apply_type(self, key, initial=False):
         self.type_key = key
@@ -644,10 +755,55 @@ class App(tk.Tk):
             self.serial_suffix_lbl.configure(text=f"-{lt.serial_suffix}")
             self.serial_prefix_lbl.pack(side="left", padx=(0, b.px(6)), before=self.serial_entry)
             self.serial_suffix_lbl.pack(side="left", padx=(b.px(6), 0), after=self.serial_entry)
-        if self._placeholder_on or not self.serial_var.get():
-            self._placeholder_show(force=True)
+        self._restore_fields(key)
         self._invalidate_job()
         self._schedule_validate()
+
+    # ------------------------------------------------------------------ field memory (DECISIONS 12)
+    MEMORY_KEYS = {"ink": ("start", "count", "per"), "peek": ("start", "count", "per"),
+                   "cf": ("start", "count", "per", "batch", "roll")}
+
+    def _current_fields(self):
+        vals = {"start": self.serial_text(), "count": self.count_var.get(), "per": self.per_var.get(),
+                "batch": self.batch_var.get(), "roll": self.roll_var.get()}
+        return {k: vals[k] for k in self.MEMORY_KEYS[self.type_key]}
+
+    def _remember_fields(self):
+        """Keep this label type's entries; written to settings.json shortly after typing stops and
+        when the window closes. The date is not stored: it starts at today on every launch."""
+        if self._restoring or not hasattr(self, "type_key"):
+            return
+        self._fields_mem[self.type_key] = self._current_fields()
+        if self._fields_after:
+            self.after_cancel(self._fields_after)
+        self._fields_after = self.after(600, self._flush_fields)
+
+    def _flush_fields(self):
+        self._fields_after = None
+        if self._fields_mem != self.settings["fields"]:
+            self.settings.set("fields", {k: dict(v) for k, v in self._fields_mem.items()})
+
+    def _restore_fields(self, key):
+        """Fill the form with what was last entered for this label type; blank (counts at 1) if nothing."""
+        v = self._fields_mem.get(key, {})
+        self._restoring = True
+        try:
+            start = v.get("start", "")
+            if start:
+                self._placeholder_on = False
+                self.serial_entry.configure(style="TEntry")
+                self.serial_var.set(start)
+            else:
+                self._placeholder_on = False
+                self.serial_var.set("")
+                self._placeholder_show(force=True)
+            self.count_var.set(v.get("count") or "1")
+            self.per_var.set(v.get("per") or "1")
+            if key == "cf":
+                self.batch_var.set(v.get("batch", ""))
+                self.roll_var.set(v.get("roll", ""))
+        finally:
+            self._restoring = False
 
     def _placeholder_show(self, force=False):
         if self.serial_var.get() and not self._placeholder_on:
@@ -676,6 +832,7 @@ class App(tk.Tk):
     def _changed(self, field):
         if field == "serial" and self._placeholder_on:
             return
+        self._remember_fields()
         self._invalidate_job()
         self._schedule_validate()
 
@@ -903,7 +1060,7 @@ class App(tk.Tk):
         return dict(type_key=self.type_key, start=self.serial_text().strip(),
                     serial_count=int(self.count_var.get()), labels_per_serial=int(self.per_var.get()),
                     date=self.date, batch=self.batch_var.get(), roll_id=self.roll_var.get(),
-                    dpi=int(self.settings["printer_dpi"]))
+                    dpi=int(self.settings["printer_dpi"]), template=self.template_var.get())
 
     def _run(self, busy_text, status_text, work, done, lock=True):
         """Run work() on a worker thread with the busy state; done(ok, result_or_error) runs on the
@@ -963,10 +1120,12 @@ class App(tk.Tk):
         self.busy = busy
         state = "disabled" if busy else "normal"
         for w in (self.serial_entry, self.count_spin, self.per_spin, self.batch_entry, self.roll_entry,
-                  self.pick_btn, self.today_btn, self.setup_btn, self.artwork_toggle):
+                  self.pick_btn, self.today_btn, self.setup_btn, self.artwork_toggle,
+                  *self.template_btns.values()):
             w.configure(state=state)
         self.type_box.configure(state="disabled" if busy else "readonly")
         self.date_entry.configure(state="disabled" if busy else "readonly")
+        self._update_artwork_toggle()
         if busy:
             self.generate_btn.configure(text=text)
             self.busy_bar.pack(side="bottom", fill="x", pady=(b.px(8), 0), before=self.status)
@@ -1112,7 +1271,9 @@ class App(tk.Tk):
             if j.dpi != dpi:
                 warnings.append(f"The labels were generated at {j.dpi} dpi; they will be rebuilt at {dpi} dpi "
                                 f"before printing.")
-        rows = [("Printer", printer),
+        variant = (self.template_var.get() if alignment else self.job.template)
+        rows = [("Template", self.TEMPLATE_NAMES[variant]),
+                ("Printer", printer),
                 ("Mode", "ZPL (Zebra)" if mode == "zpl" else "Windows driver"),
                 ("Resolution", f"{dpi} dpi" + ("" if mode == "zpl" else " (from the driver)")),
                 ("Offset", f"X {ox:+d} dots ({mm(ox)}), Y {oy:+d} dots ({mm(oy)})"
@@ -1137,12 +1298,13 @@ class App(tk.Tk):
             return
         job = None if alignment else self.job
         type_key = self.type_key
+        variant = self.template_var.get()
         ox, oy = int(self.settings["offset_x"]), int(self.settings["offset_y"])
         rot = bool(self.settings["rotate_180"])
         compression = self.settings["zpl_compression"]
 
         def work():
-            j = lg.alignment_job(type_key, dpi) if alignment else job
+            j = lg.alignment_job(type_key, dpi, variant) if alignment else job
             if j.dpi != dpi:
                 j = lg.rebuild(j, dpi)
             if mode == "zpl":
@@ -1243,9 +1405,11 @@ class App(tk.Tk):
             lt = cfg.LABEL_TYPES[self.type_key]
             dpi = int(self.settings["printer_dpi"])
             key = ("tpl", self.type_key, dpi, layer)
-            tpl = lg._template()
-            pages = (tpl[lt.print_page], tpl[lt.color_page])
-            caption = f"{lt.name} template"
+            variant = self.template_var.get()
+            key = key + (variant,)
+            tpl, print_idx, color_idx = lg.template_pages(self.type_key, variant)
+            pages = (tpl[print_idx], tpl[color_idx])
+            caption = f"{lt.name} template" + (" (monochrome)" if variant == "mono" else "")
             detail = f"Press GENERATE to fill in your values   {dpi} dpi" + ("   print layer" if layer else "")
         if layer:
             full = self._preview_cache.get(key)

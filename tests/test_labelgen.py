@@ -327,3 +327,70 @@ def test_cf_suffix_is_fixed():
         lg.parse_serial("cf", "FR-5001-1700")
     job = lg.build("cf", "5001", batch="A4-07-01", roll_id="Engineering")
     assert job.items[0].serial == "FR-5001-1600" and "FR-5001-1600" in job.items[0].print_page.get_text()
+
+
+# ---------------------------------------------------------------- monochrome templates (DECISIONS 11)
+MONO_ARGS = {
+    "ink": dict(start="IS-1234", date=dt.date(2027, 1, 2)),
+    "peek": dict(start="PM-77", date=dt.date(2027, 1, 2)),
+    "cf": dict(start="7000", batch="B9", roll_id="Test roll"),
+}
+
+
+@pytest.mark.parametrize("key", ["ink", "peek", "cf"])
+def test_mono_build(key):
+    lt = cfg.LABEL_TYPES[key]
+    job = lg.build(key, serial_count=2, **MONO_ARGS[key], template="mono")
+    assert job.template == "mono" and job.params["template"] == "mono"
+    tpl = lg._template("mono")[lt.mono_page]
+    page = job.items[0].print_page
+    # the whole monochrome page is printed: its logo images are on the print page
+    assert len(page.get_images()) == len(tpl.get_images()) == 2
+    text = page.get_text()
+    for f in lt.fields:
+        assert f.placeholder not in text
+    assert job.items[0].serial in text
+    # values sit exactly at the field origins
+    spans = [s for b in page.get_text("dict")["blocks"] if b["type"] == 0 for l in b["lines"] for s in l["spans"]]
+    for f in lt.fields:
+        v = job.items[0].values[f.key]
+        s = next(s for s in spans if s["text"].strip() == v)
+        assert abs(s["origin"][0] - f.origin[0]) < 0.01 and abs(s["origin"][1] - f.origin[1]) < 0.01
+    # every rule survives; the template QR is replaced by the snapped one
+    qr = fitz.Rect(cfg.QR_BBOX) + (-0.5, -0.5, 0.5, 0.5)
+    keep = lambda p: sorted((d["type"], tuple(round(v, 2) for v in d["rect"])) for d in p.get_drawings()
+                            if not qr.contains(d["rect"]))
+    assert keep(page) == keep(tpl)
+    assert decode_qr(lg.print_bitmap(page, 300), 300) == cfg.QR_URL
+    # the black title rule (yellow on the colour stock) prints
+    black = ~np.asarray(lg.print_bitmap(page, 300))
+    assert black[round(42.62 * 300 / 72), 600]
+    name = lg.default_filename(job)
+    assert name.endswith("_x1_mono.pdf") and lg.default_filename(job, with_artwork=True) == name
+
+
+def test_mono_alignment_and_rebuild_keep_template():
+    a = lg.alignment_job("peek", 300, "mono")
+    assert a.template == "mono" and lg.rebuild(a, 203).template == "mono"
+    j = lg.build("cf", "5001", batch="A4", roll_id="R", template="mono")
+    assert lg.rebuild(j, 203).template == "mono"
+
+
+def test_unknown_template_refused():
+    with pytest.raises(ValueError, match="Unknown template"):
+        lg.build("ink", "IS-4095", date=D, template="sepia")
+
+
+def test_print_threshold_keeps_template_blacks():
+    # every colour the colour-template print layer uses still prints solid black (DECISIONS 2.4, 11.3)
+    page = lg.build("cf", **PLACEHOLDER_ARGS["cf"]).items[0].print_page
+    rgb = lg.print_render_rgb(page, 300)
+    black = ~np.asarray(lg.print_bitmap(page, 300))
+    nonwhite = (rgb != 255).any(axis=2)
+    assert np.array_equal(black, nonwhite)
+
+
+def test_cli_mono(tmp_path):
+    out = tmp_path / "m.pdf"
+    assert lg.main(["--type", "ink", "--start", "4095", "--template", "mono", "--out", str(out)]) == 0
+    assert len(fitz.open(out)[0].get_images()) == 2

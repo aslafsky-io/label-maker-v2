@@ -119,6 +119,11 @@ def run(scale, appearance):
         (lambda: (a.layer_var.set(False), a.roll_var.set("Engineering trial roll for customer XYZ"),
                   a.roll_entry.focus_set()), 600),
         (shot("6_cf_inline_error"), 50),
+        # Monochrome template (DECISIONS 11)
+        (lambda: (a.roll_var.set("Engineering"), a.template_btns["mono"].invoke()), 300),
+        (generate, 50), ("WAIT", 0), (shot("9_cf_monochrome"), 50),
+        (lambda: (a.layer_var.set(True), a._redraw_preview()), 600), (shot("10_cf_monochrome_print_layer"), 50),
+        (lambda: (a.layer_var.set(False), a.template_btns["color"].invoke()), 300),
         # Printer setup and the print confirm dialog. A fake Zebra stands in (no printer is
         # touched): device_info and list_printers are patched at the top of this script.
         (lambda: (a.roll_var.set("Engineering"), a.settings.set("printer_name", FAKE_ZEBRA),

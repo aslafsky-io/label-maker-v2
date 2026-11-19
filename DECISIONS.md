@@ -2,7 +2,7 @@
 
 Running record of every measurement, rule, edge case, assumption and deviation. It must always match the code. Coordinates are PDF points (1 pt = 1/72 in), origin top-left, y down (PyMuPDF convention), on a 288 x 432 pt page. **The printer is 300 dpi** (Zebra ZD421t, part ZD4A043-301E00EZ, section 5.9): 1 pt = 4.167 dots, 1 mm = 11.81 dots, the 4 x 6 label is 1200 x 1800 dots. Prompt 1 measurements were made assuming 203 dpi (1 pt = 2.819 dots, 1 mm = 7.99 dots); where both matter, both are given.
 
-Last updated: 18 Nov 2026 (Prompt 1 set up and inspect, with Adam's changes; Prompt 2 label engine, section 5; Prompt 3 desktop window, section 6; Prompt 4 Zebra printing, section 7; Prompt 5 cosmetic fixes and the .exe, sections 8 and 9; quick reference, section 0).
+Last updated: 18 Nov 2026 (Prompt 1 set up and inspect, with Adam's changes; Prompt 2 label engine, section 5; Prompt 3 desktop window, section 6; Prompt 4 Zebra printing, section 7; Prompt 5 cosmetic fixes and the .exe, sections 8 and 9; monochrome template, section 11; quick reference, section 0).
 
 ---
 
@@ -24,14 +24,15 @@ The app as finished in Prompt 5. Details and reasons are in the numbered section
 | Pre-printed (on the roll, never printed) | Yellow title rule, IO logo, two GHS diamonds | 2.5 |
 | Black box (PEEK, Carbon Fiber print layer) | 14.700, 336.100, 83.400, 371.800 pt; at least 1.40 mm (16.6 dots at 300 dpi) past the red art on every side | 2.6 |
 | QR | Template grid 29 x 29 (https://impossible-objects.com/), redrawn on whole dots: 6 dots/module at 300 dpi (174 dots = 41.76 pt, top-left dot 938, 1388), 4 at 203; dynamic QR hook off | 2.7, 5.4, 5.6 |
-| Print conversion | `labelgen.print_bitmap()`: anti-aliasing off, every non-white pixel black; the only renderer for preview, ZPL and driver printing | 5.5 |
+| Print conversion | `labelgen.print_bitmap()`: anti-aliasing off, then black where luminance < 128 (every template near-black prints solid; the monochrome logo bitmap keeps its weight); the only renderer for preview, ZPL and driver printing | 5.5, 11.3 |
 | ZPL | `^XA^PW1200^LL1800^FO0,0^GFA,…:Z64:…:CRC^FS^PQn^XZ` per S/N, one RAW job; Z64 = zlib + base64 + CRC-16/XMODEM; uncompressed hex selectable; no configuration commands | 7.2 |
 | Offset / orientation | Bitmap shifted inside the label canvas; +X right, +Y down as read; optional Turn print 180° | 7.3 |
-| Settings | `%APPDATA%\IO Label Maker\settings.json`: appearance, label_type, output_dir, printer_dpi, printer_name, print_mode, offset_x, offset_y, rotate_180, zpl_compression | 6.6, 7.4 |
+| Settings | `%APPDATA%\IO Label Maker\settings.json`: appearance, template, label_type, **fields** (last entries per label type, never the date), output_dir, printer_dpi, printer_name, print_mode, offset_x, offset_y, rotate_180, zpl_compression | 6.6, 7.4, 11, 12 |
 | Runtime dependencies (`requirements.txt`) | Python 3.11.9; pymupdf 2.1, numpy 2.4.6, pillow 13.0.0, qrcode 8.2, tkcalendar 1.6.1, babel 2.18.0, pywin32 312 | 9.4 |
 | Development dependencies (`requirements-dev.txt`) | + pytest 9.2.0, opencv-python-headless 5.1.0.95, fonttools 4.68.0, pyinstaller 6.22.3, pyinstaller-hooks-contrib 2026.10 | 9.4 |
-| Tests | 121 (66 engine, 22 window, 33 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10 |
-| The .exe | `dist\IO Label Maker.exe`, **46.9 MB**, built by `build.bat` from `label_maker.spec`; icon `assets\io-label-maker.ico` | 9 |
+| Print templates | **Color** (default): `assets\Thermal Labels.pdf`, pre-printed color roll, the Zebra prints the PRINT LAYER page. **Monochrome**: `assets\monochrome-labels.pdf` (pages CF 0, Ink 1, PEEK 2), plain white labels, the Zebra prints the whole page. Chosen with the PRINT TEMPLATE buttons, remembered | 11 |
+| Tests | 134 (73 engine, 26 window, 35 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10, 11, 12 |
+| The .exe | `dist\IO Label Maker.exe`, **47.1 MB** (with the monochrome templates, section 11), built by `build.bat` from `label_maker.spec`; icon `assets\io-label-maker.ico` | 9 |
 
 
 ---
@@ -313,6 +314,8 @@ At 203 dpi (812 x 1218 px) in `docs\inspection\renders\`: `p0`–`p5` for each p
 | Prompt 5: `selftest.py` ships inside the .exe | The prompt asked to test the built .exe, not the script; the self-test runs only when `LABELMAKER_SELFTEST` is set, so a normal launch never imports it (9.5) |
 | Prompt 5: the .exe leaves out pymupdf's layout models, MuPDF developer files and Pillow's AVIF codec, besides the excluded packages | They are copied by PyInstaller's hooks but never loaded; 94 MB → the size in 9.3 (9.3) |
 | Prompt 5: `build.bat --skip-tests` option | The window tests need a desktop session; the option allows a build where none is available (9.4) |
+| Section 11: the print bitmap threshold is luminance < 128, not "any non-white pixel" | The monochrome template's logo is an anti-aliased bitmap; "any non-white" made the thin wordmark bold. Vector print layers are unchanged (tested) (11.3) |
+| Section 11: PDF WITH ARTWORK is disabled for the monochrome template | A monochrome label's print layer already is the whole label (11.4) |
 
 ## 4. Open items
 
@@ -385,7 +388,7 @@ For each unique S/N, the template's PRINT LAYER page and COLOR page are copied i
 
 ### 5.5 Output
 
-- `print_bitmap(page, dpi=300)` → PIL mode "1" image (1200 x 1800 at 300 dpi): render with anti-aliasing off (`fitz.TOOLS.set_aa_level(0)`, previous level restored in `finally`), then every non-white pixel becomes black. This is the only place the near-black template colours (#131313, #231f20, #333333) and the engine's black become solid black.
+- `print_bitmap(page, dpi=300)` → PIL mode "1" image (1200 x 1800 at 300 dpi): render with anti-aliasing off (`fitz.TOOLS.set_aa_level(0)`, previous level restored in `finally`), then every non-white pixel becomes black (**since section 11.3: black where luminance < 128**, which gives the same result for all vector art). This is the only place the near-black template colours (#131313, #231f20, #333333) and the engine's black become solid black.
 - Before thresholding, a built print-layer page contains only #ffffff, #131313, #231f20, #333333 (template, 2.4) and #080706 (engine black through the CMYK page group). Tested on all three types at 300 and 203 dpi.
 - `preview_image(page, dpi)` → smooth RGB render for on-screen previews.
 - `export_pdf(job, path, with_artwork=False)`: one page per physical label, grouped by S/N (S1 × copies, S2 × copies …). False = print layer, True = COLOR. Fonts subset, garbage-collected; about 30 KB (print) / 57 KB (COLOR) for 6 labels.
@@ -684,7 +687,7 @@ All of these are steps in `docs\FIRST_PRINT_CHECKLIST.md`.
 - **babel:** only `global.dat` and the `en`, `en_US` and `root` locales (tkcalendar uses en_US); the other ~800 locale files are dropped.
 - **Excluded** (pulled in by pymupdf 2.1 or the dev tools, never imported by the app; checked by importing the app and listing `sys.modules`): pymupdf_layout, pymupdf4llm, onnxruntime, networkx, psutil, yaml, tabulate, cv2, fontTools, pytest, matplotlib, pandas, scipy, IPython, jinja2, sympy, Qt bindings.
 - **Dropped data:** `pymupdf\layout\` (ONNX layout models, 51 MB), `pymupdf\mupdf-devel\` and `*.lib` (MuPDF C++ developer files), Pillow's optional AVIF codec (`_avif`, 8 MB).
-- **Size:** 94.4 MB before trimming → **46.9 MB**. The rest is MuPDF itself (`mupdfcpp64.dll` 26 MB + `_mupdf.pyd` 13 MB, compressed in the .exe), NumPy with its OpenBLAS (21 MB), Python and Tcl/Tk.
+- **Size:** 94.4 MB before trimming → **46.9 MB** (47.1 MB after section 11 added the monochrome PDF and the bug PNG). The rest is MuPDF itself (`mupdfcpp64.dll` 26 MB + `_mupdf.pyd` 13 MB, compressed in the .exe), NumPy with its OpenBLAS (21 MB), Python and Tcl/Tk.
 - UPX off (UPX-packed executables are flagged by antivirus more often). No console window. One file: it unpacks to `%TEMP%\_MEI…` on each start.
 
 ### 9.4 Build
@@ -731,3 +734,62 @@ The self-test ran twice: on the first build and on the final `build.bat` build (
 - Window: for Carbon Fiber the STARTING S/N row shows **"FR-"** before the box and **"-1600"** after it (`Affix.TLabel`, text colour), the placeholder is "e.g. 5001", and the line under the box shows the full range ("FR-5001-1600 to FR-5002-1600"). Ink and PEEK are unchanged (no fixed parts shown; they still accept `4095` or `IS-4095`).
 - Supersedes the Carbon Fiber row of section 5.2 ("suffix kept as typed").
 - Tests: +6 engine (digits-only forms, fixed suffix, wrong suffix refused, build), +1 window (FR- / -1600 shown only for Carbon Fiber, hint, error). 121 tests pass. The capture tool and the .exe self-test now type "5001".
+
+---
+
+## 11. Monochrome print template (Adam, 19 Nov 2026)
+
+**Decision (Adam):** add two buttons to the sidebar so the operator chooses between the **color** print template (pre-printed color roll; the Zebra prints the black layer) and a **full monochrome** template (plain white labels; the Zebra prints the whole label in black).
+
+### 11.1 Source files (from Adam, in `assets\`)
+
+| File | Size, date | SHA-256 | Use |
+| --- | --- | --- | --- |
+| `monochrome-labels.pdf` | 123,432 bytes, 2026-11-19 11:07 (InDesign 21.6 / Adobe PDF Library 18.0) | `15eaae59d609b8f05d156440544f5a889e5179ccfd690f7a355bfcb58eead057` | The monochrome templates |
+| `HI RES Bold - io_logo_ico_slicer_black.png` | 1448 x 1448 RGBA, black outline on transparent | `a7ca9d55901d6195c38339a82b1e2bf5964bf4c9fefe80f2a7cf392f1a31642c` | Icon on the MONOCHROME button (11.4). Adam's message named "HI RES - io_logo_ico_slicer_black.png"; this "Bold" file is the black outline bug in the folder |
+| `HI RES - io_logo - color match.png` | 1444 x 1444 RGBA, dark-grey outline | `73f0fd3c25c26fa020d967cc517704ffc8a246efd6bb1b617849d7041bcd4630` | Not used by the app (kept in the repository) |
+
+The project now lives in the git repository `label-maker-v2\label-maker-v2\` (Adam moved it there on 19 Nov 2026; remote `github.com/aslafsky-io/label-maker-v2`).
+
+### 11.2 Inspection of `monochrome-labels.pdf`
+
+- 3 pages, 288 x 432 pt: **0 = Carbon Fiber, 1 = Ink, 2 = PEEK** (`LabelType.mono_page`). One version per type: the page is both preview and print.
+- Compared with the colour templates: the yellow title rule is a black rule; the GHS diamonds and the black box are gone (nothing pre-printed to cover); the IO logo is the outline bug (100 x 100 px image) plus the wordmark (198 x 112 px image), both indexed RGB with a soft mask, dark grey. Everything else is the same.
+- **Fields, InDesign frames and QR are identical** to the colour templates: every placeholder at the same origin and size (9 pt Montserrat Regular, #231f20), every field frame present, the QR the same 246 rectangles in the same bbox. So `label_config` needs only the page indexes; field origins, frames, fit limit and QR placement are shared.
+- **Kerning:** this PDF was exported with **optical** kerning (placeholder widths 35.321 / 43.307 / 41.275 / 61.001 / 40.682 / 55.705 pt, the same as the first colour export, section 2.3), and the address block and Ink body text sit where the optical export had them. The engine still draws every value with kit Montserrat Regular and metric kerning, so values look the same on both templates; only the template's own static text has optical spacing. Re-exporting with metric kerning would make the two templates match exactly (not required).
+- Print-layer colours with anti-aliasing off: #ffffff, #131313, #231f20, #333333 (vector), plus the logo images' greys (#363431 to #373633 and their soft-edge blends).
+
+### 11.3 Engine
+
+- `label_config.MONO_TEMPLATE_PDF = "assets/monochrome-labels.pdf"`, `TEMPLATE_VARIANTS = ("color", "mono")`, `LabelType.mono_page` (cf 0, ink 1, peek 2).
+- `labelgen._template(variant)` opens either PDF; `labelgen.template_pages(type, variant)` → (document, print page, preview page): colour = PRINT LAYER and COLOR pages; mono = the one monochrome page for both.
+- `build(..., template="color" | "mono")`; `LabelJob.template`; `params["template"]`, so `rebuild()` keeps it; `alignment_job(type, dpi, template)`. Field replacement, redaction checks, QR snapping and kerning are unchanged and run on the monochrome page the same way.
+- `default_filename`: monochrome adds `_mono` (for example `Ink_IS-4095_to_IS-4096_x2_mono.pdf`); "with artwork" changes nothing for monochrome.
+- CLI: `--template color|mono` (default color).
+- **`print_bitmap` threshold (changes 5.5):** a pixel now prints black when its luminance is below **128** (`PRINT_THRESHOLD`), instead of "any non-white pixel". Vector art renders with anti-aliasing off and holds only white and the template near-blacks (#131313, #231f20, #333333, engine #080706), so the colour template's print layer is unchanged (tested: black = exactly the non-white pixels). The monochrome logo is an anti-aliased bitmap; with "any non-white" every soft edge printed black and the thin wordmark came out bold. The mid-grey threshold prints it at its drawn weight (the tiny ® mostly drops out at 300 dpi).
+
+### 11.4 Window
+
+- **PRINT TEMPLATE** at the top of the sidebar (above LABEL TYPE): two radio buttons side by side in the toggle look (`Segment.Toolbutton`: Teal Quiet fill and Teal frame when chosen), **COLOR** and **MONOCHROME**, each with a small logo icon (18 px at 100 %): the full-colour circle mark on COLOR, Adam's outline bug on MONOCHROME, recoloured from its alpha to the button's text colour (muted at rest, Off-White when chosen, disabled grey when disabled). A hint line underneath: "Pre-printed color roll: the Zebra prints only the black layer." / "Plain white labels: the Zebra prints the whole label in black."
+- The choice is saved in settings (`template`, default `color`). Changing it makes generated labels stale (SAVE / OPEN / PRINT disable until GENERATE), and the resting preview shows that template ("Ink template (monochrome)").
+- **PDF WITH ARTWORK** is disabled (and off) while MONOCHROME is chosen.
+- The **print confirm dialog** starts with a Template row ("Color: pre-printed roll, black layer only" / "Monochrome: plain white labels, whole label printed"), so the stock in the printer can be checked before anything is sent. The alignment test uses the chosen template.
+
+### 11.5 Tests and build
+
+- +10 tests: monochrome build per type (images, values at the field origins, rules unchanged, QR decodes, black title rule, file name), alignment/rebuild keep the template, unknown template refused, the threshold keeps every colour-template black, CLI `--template mono`, ZPL round trip on a monochrome label at 300 and 203 dpi, and the window's template buttons (setting, stale labels, artwork toggle, confirm row, CANCEL sends nothing). **131 tests** pass (73 engine, 23 window, 35 printing).
+- `label_maker.spec` bundles `monochrome-labels.pdf` and the bug PNG. The .exe self-test adds a monochrome Ink run (generate, save: 2 logo images per page, artwork toggle disabled). Screenshots: `docs\screenshots\*_9_cf_monochrome.png`, `*_10_cf_monochrome_print_layer.png`, `docs\screenshots\exe\exe_ink_mono_{dark,light}.png`.
+
+---
+
+## 12. Remembered field entries (Adam, 19 Nov 2026)
+
+**Decision (Adam):** the first time the app opens on a new system the fields are blank. After that, closing and reopening keeps what was entered in every field, **for each label type**, except the manufacture date, which still defaults to today.
+
+- **Stored in** `settings.json` under `fields`, one entry per label type: Ink and PEEK keep `start` (the starting S/N as typed), `count` (number of S/Ns) and `per` (labels per S/N); Carbon Fiber also keeps `batch` and `roll`. Values are kept exactly as typed (strings), including entries that are not valid yet. The date is never stored; the print template, appearance and printer settings were already remembered separately.
+- **First run:** no `fields` entry, so STARTING S/N is empty (placeholder shown), Batch and Roll ID are empty, and NUMBER OF S/Ns and LABELS PER S/N start at 1 (the spinboxes' minimum; they cannot be empty). No "Enter …" errors are shown for fields that were only filled in by the app.
+- **Per type:** switching LABEL TYPE saves the current type's entries and fills the form with the new type's last entries (blank if that type was never used). Before this change the S/N text stayed in the box when switching types, so an Ink S/N showed up under Carbon Fiber as an error.
+- **When it is saved:** 0.6 s after typing stops, and again when the window closes (`App.destroy`). Writes are atomic (temporary file, then replace), as for all settings.
+- **On launch:** the last label type is selected (as before) and its entries are filled in; the live checks run straight away, so a complete, valid set of entries shows its S/N range and GENERATE is enabled immediately.
+- **Robustness:** unknown label types or field names, non-string values, over-long text and non-digit counts in the file are dropped when it is read (that field then starts blank or at 1). The 40-character cap and every check still apply to restored text.
+- **Tests:** +3 window tests (first run blank, per-type memory and restart restore with the date at today, bad stored values dropped); the window-test fixture now uses a fresh settings folder per test. The .exe self-test's restart phase checks that Carbon Fiber's entries came back. 134 tests pass.

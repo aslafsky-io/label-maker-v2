@@ -147,3 +147,12 @@ def test_driver_fallback_against_microsoft_print_to_pdf(tmp_path):
     assert (round(ex.rect.width), round(ex.rect.height)) == (288, 432)
     ref = ~np.asarray(lg.print_bitmap(ex, 600))
     assert (got == ref).mean() > 0.995
+
+
+@pytest.mark.parametrize("dpi", [300, 203])
+def test_zpl_round_trip_monochrome(dpi):
+    job = lg.build("peek", "PM-5087", date=D, dpi=dpi, template="mono")
+    zpl = zebra.zpl_job(job, 4, -6)
+    (img, copies), = zebra.decode_zpl(zpl)
+    assert np.array_equal(img, zebra.label_bitmap(job.items[0].print_page, dpi, 4, -6))
+    assert set(zebra.zpl_commands(zpl)) <= set(zebra.ALLOWED_ZPL)

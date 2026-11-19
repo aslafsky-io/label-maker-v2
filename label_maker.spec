@@ -8,6 +8,8 @@ ROOT = os.path.abspath(SPECPATH)
 # Everything the app reads at run time, found through resource_path() / sys._MEIPASS.
 DATAS = [
     ("assets/Thermal Labels.pdf", "assets"),
+    ("assets/monochrome-labels.pdf", "assets"),                     # monochrome templates (DECISIONS 11)
+    ("assets/HI RES Bold - io_logo_ico_slicer_black.png", "assets"),  # MONOCHROME button icon
     ("assets/io-circle-mark-600.png", "assets"),
     ("assets/io-circle-mark-light-600.png", "assets"),
     ("assets/io-label-maker.ico", "assets"),

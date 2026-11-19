@@ -43,6 +43,20 @@
    ]
   },
   {
+   "name": "dark_100_9_cf_monochrome",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_10_cf_monochrome_print_layer",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
    "name": "dark_100_7_printer_setup",
    "size": [
     569,
@@ -53,7 +67,7 @@
    "name": "dark_100_8_confirm_print",
    "size": [
     400,
-    277
+    302
    ]
   },
   {
@@ -99,6 +113,20 @@
    ]
   },
   {
+   "name": "light_100_9_cf_monochrome",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_10_cf_monochrome_print_layer",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
    "name": "light_100_7_printer_setup",
    "size": [
     569,
@@ -109,7 +137,7 @@
    "name": "light_100_8_confirm_print",
    "size": [
     400,
-    277
+    302
    ]
   },
   {
@@ -155,6 +183,20 @@
    ]
   },
   {
+   "name": "dark_150_9_cf_monochrome",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_10_cf_monochrome_print_layer",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
    "name": "dark_150_7_printer_setup",
    "size": [
     832,
@@ -165,7 +207,7 @@
    "name": "dark_150_8_confirm_print",
    "size": [
     610,
-    399
+    434
    ]
   },
   {
@@ -211,6 +253,20 @@
    ]
   },
   {
+   "name": "light_150_9_cf_monochrome",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_10_cf_monochrome_print_layer",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
    "name": "light_150_7_printer_setup",
    "size": [
     832,
@@ -221,7 +277,7 @@
    "name": "light_150_8_confirm_print",
    "size": [
     610,
-    399
+    434
    ]
   },
   {

@@ -6,6 +6,7 @@ Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; tha
 
 ## What it does
 
+- Choose the **print template**: **COLOR** (pre-printed color roll; the Zebra prints only the black layer) or **MONOCHROME** (plain white labels; the Zebra prints the whole label in black).
 - Choose the label type, the starting S/N, the number of S/Ns (1 to 100) and labels per S/N (1 to 10); pick the manufacture date from a calendar (Ink, PEEK) or type Batch and Roll ID (Carbon Fiber).
 - Checks everything as you type (S/N format, the 9999 rollover, whether text fits on the label) and shows each problem in words under its field.
 - **GENERATE** builds the labels; the preview shows each S/N in colour or as the exact dots the Zebra will print.
@@ -31,7 +32,7 @@ To check a built .exe end to end without a printer, set `LABELMAKER_SELFTEST` to
 
 ## Settings
 
-`%APPDATA%\IO Label Maker\settings.json`: appearance, last label type, output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
+`%APPDATA%\IO Label Maker\settings.json`: appearance, print template, last label type, the last entries for each label type (S/N, counts, Batch, Roll ID; never the date, which always starts at today), output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
 
 ## Zebra setup
 
@@ -49,13 +50,14 @@ Full step-by-step for the first print: **[docs/FIRST_PRINT_CHECKLIST.md](docs/FI
 
 ## Updating a label template
 
-The templates are `assets\Thermal Labels.pdf`: six pages, each label as COLOR (everything) and PRINT LAYER (pre-printed elements hidden). See DECISIONS 2.
+The templates are `assets\Thermal Labels.pdf` (color stock: six pages, each label as COLOR (everything) and PRINT LAYER (pre-printed elements hidden); DECISIONS 2) and `assets\monochrome-labels.pdf` (plain stock: one full page per type, Carbon Fiber / Ink / PEEK; DECISIONS 11). Both must keep the variable fields, their InDesign frames and the QR in the same places.
 
 1. Edit the InDesign file and **export the PDF into `context\Thermal Labels.pdf`** (same page order and pairs; metric kerning; keep the placeholder values in the variable fields).
 2. **Copy it to `assets\Thermal Labels.pdf`.**
 3. Run `.venv\Scripts\python tools\inspect_template.py`: writes `docs\inspection\report.json` and renders. Check field origins, frames, colours, the pre-printed element list and the black box margin.
 4. Run `.venv\Scripts\python tools\build_spacing_and_qr.py`: checks the field spacing against the kit font, re-exports `assets\kerning_kit_regular.json` and `assets\qr_modules_29x29.txt`. It stops with an error if a field is no longer set in kit Montserrat Regular with metric kerning.
-5. Update **`label_config.py`** with any changed page indexes, placeholders, origins, InDesign frames or QR position (all numbers come from step 3).
+   For the monochrome PDF, check the same field origins, frames and the 246-rectangle QR on each page (DECISIONS 11.2); `tools\inspect_template.py` reads only the color PDF.
+5. Update **`label_config.py`** with any changed page indexes (`mono_page` for the monochrome PDF), placeholders, origins, InDesign frames or QR position (all numbers come from step 3).
 6. Run the tests (`.venv\Scripts\python -m pytest -q`): the placeholder round trip compares each field with the new template.
 7. Record the new PDF's size, date and SHA-256 and any changed numbers in DECISIONS.md, then run `build.bat`.
 

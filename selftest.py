@@ -246,6 +246,33 @@ def _phase1(a, out, report):
     finally:
         zebra.device_info = real_info
 
+    # Monochrome template (DECISIONS 11): generate and save; the whole label is the print layer.
+    a.template_btns["mono"].invoke()
+    pump(a, 0.3)
+    fill(a, "ink")
+    a.generate()
+    wait(a, lambda: not a.busy and a.job is not None)
+    mono_path = os.path.join(out, "ink_mono.pdf")
+    app_fd = sys.modules[type(a).__module__].filedialog
+    orig = app_fd.asksaveasfilename
+    app_fd.asksaveasfilename = lambda **kw: mono_path
+    try:
+        a.save_pdf()
+        wait(a, lambda: not a.busy)
+    finally:
+        app_fd.asksaveasfilename = orig
+    for theme_name in ("Dark", "Light"):
+        a.set_appearance(theme_name)
+        pump(a, 0.5)
+        grab(a, os.path.join(out, f"exe_ink_mono_{theme_name.lower()}.png"), frame=True)
+    md = fitz.open(mono_path)
+    c["mono_generate_save"] = dict(
+        ok=a.job.template == "mono" and md.page_count == a.job.total_labels and len(md[0].get_images()) == 2
+        and "IS-4095" in md[0].get_text() and str(a.artwork_toggle.cget("state")) == "disabled",
+        pages=md.page_count, images=len(md[0].get_images()), name=os.path.basename(mono_path))
+    a.template_btns["color"].invoke()
+    pump(a, 0.3)
+
     # label fonts: the saved PDFs embed the kit Montserrat for the field values
     fonts = {k: sorted({f[3] for f in fitz.open(p)[0].get_fonts()}) for k, p in saved.items()}
     c["fonts_labels"] = dict(ok=all(any("Montserrat" in n and "Regular" in n for n in v) for v in fonts.values()),
@@ -269,4 +296,9 @@ def _phase2(a, out, report):
         ok=s["appearance"] == "Dark" and a.mode == "dark" and a.type_key == "cf" and s["offset_x"] == 7
         and s["offset_y"] == -3 and s["printer_dpi"] == 300 and a.type_var.get() == "Carbon Fiber",
         data=s.data, mode=a.mode, type=a.type_key)
+    # field memory (DECISIONS 12): Carbon Fiber's last entries come back; the date is today
+    c["fields_persist"] = dict(
+        ok=(a.serial_text(), a.count_var.get(), a.per_var.get(), a.batch_var.get(), a.roll_var.get())
+        == ("5001", "2", "3", "A4-07-01", "Engineering Trial Roll 07") and a.date == dt.date.today(),
+        fields=s["fields"], date=a.date_var.get())
     grab(a, os.path.join(out, "exe_restart_dark_cf.png"), frame=True)

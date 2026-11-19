@@ -105,6 +105,9 @@ CIRCLE_MARK = {
     "light": resource_path(os.path.join("assets", "io-circle-mark-600.png")),
     "dark": resource_path(os.path.join("assets", "io-circle-mark-light-600.png")),
 }
+# Adam's black outline "bug" (the logo used on the monochrome templates). Icon on the MONOCHROME
+# template button, tinted to the button's text colour from its alpha (DECISIONS 11.4).
+MONO_BUG = resource_path(os.path.join("assets", "HI RES Bold - io_logo_ico_slicer_black.png"))
 
 # The Label Maker's .ico (16 to 256 px, built by tools/make_icon.py; DECISIONS 9.2): window,
 # dialogs, taskbar and the .exe.
