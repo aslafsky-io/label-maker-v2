@@ -1,0 +1,425 @@
+"""Behaviour tests for the desktop window (needs a Windows desktop session).
+
+Run: .venv\\Scripts\\python -m pytest -q tests/test_app.py
+Uses a throw-away settings folder; the window is shown briefly.
+"""
+import datetime as dt
+import json
+import os
+import tempfile
+import time
+
+import pytest
+
+os.environ["LABELMAKER_SETTINGS_DIR"] = tempfile.mkdtemp(prefix="labelmaker-test-")
+os.environ["LABELMAKER_UI_SCALE"] = "1.0"
+
+import app as appmod  # noqa: E402
+import branding as b  # noqa: E402
+
+appmod.prepare_process()
+
+
+@pytest.fixture
+def a():
+    w = appmod.App()
+    w.update()
+    w.deiconify()
+    w.update()
+    yield w
+    try:
+        w.destroy()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def pump(w, secs=0.3):
+    end = time.time() + secs
+    while time.time() < end:
+        w.update()
+        time.sleep(0.01)
+
+
+def type_into(w, entry, text):
+    entry.focus_force()
+    pump(w, 0.05)
+    for ch in text:
+        entry.event_generate("<KeyPress>", keysym=ch if ch.isalnum() else {"-": "minus", " ": "space"}.get(ch, ch))
+    pump(w, 0.2)
+
+
+def wait_job(w, timeout=30):
+    end = time.time() + timeout
+    while (w.busy or w.job is None) and time.time() < end:
+        pump(w, 0.05)
+    assert w.job is not None, "build did not finish"
+
+
+def test_fonts_are_montserrat(a):
+    pump(a, 0.3)
+    assert a.font_check["TkTextFont"] == "Montserrat"
+    assert a.font_check["entry_widget"] == "Montserrat"
+    assert a.font_check["FONT_LABEL_weight"] == "bold"
+
+
+def test_generate_disabled_until_valid_and_enter_generates(a):
+    a._apply_type("ink")
+    pump(a)
+    assert str(a.generate_btn.cget("state")) == "disabled"  # no S/N yet
+    a._placeholder_clear()
+    a.serial_var.set("IS-4095")
+    a.count_var.set("3")
+    a.per_var.set("2")
+    pump(a)
+    assert a.serial_msg.cget("text") == "IS-4095 to IS-4097"
+    assert a.summary.cget("text") == "3 S/Ns x 2 labels = 6 labels"
+    assert str(a.generate_btn.cget("state")) == "normal"
+    a.serial_entry.focus_force()
+    pump(a, 0.05)
+    a.serial_entry.event_generate("<Return>")
+    wait_job(a)
+    assert [i.serial for i in a.job.items] == ["IS-4095", "IS-4096", "IS-4097"]
+    assert a.job.dpi == 300
+    assert str(a.save_btn.cget("state")) == "normal"
+    # changing an input makes the labels stale: actions disabled again
+    a.per_var.set("1")
+    pump(a)
+    assert a.job is None and str(a.save_btn.cget("state")) == "disabled"
+
+
+def test_labels_per_serial_validation(a):
+    vc = lambda p: a._ok_int(p, 10)  # same function the Spinbox validatecommand calls
+    assert vc("") and vc("1") and vc("10")
+    assert not vc("0") and not vc("11") and not vc("a") and not vc("2.5") and not vc("-1")
+    a.per_var.set("")
+    a.per_spin.focus_force()
+    pump(a, 0.05)
+    a.type_box.focus_force()
+    pump(a, 0.1)
+    assert a.per_var.get() == "1"  # empty on focus-out reverts to 1
+
+
+def test_inline_errors_under_fields(a):
+    a._apply_type("ink")
+    a._placeholder_clear()
+    a.serial_var.set("PM-4095")
+    pump(a)
+    assert a.serial_msg.kind == "error" and "start with IS" in a.serial_msg.cget("text")
+    assert str(a.serial_msg.cget("style")) == "FieldError.TLabel"
+    a._apply_type("cf")
+    a.serial_var.set("FR-5001-1600")
+    a.batch_var.set("A4-07-01")
+    a.roll_var.set("Engineering trial roll for customer XYZ")
+    pump(a)
+    assert a.roll_msg.cget("text") == "Too long to fit on the label. Shorten by about 14 characters."
+    assert str(a.generate_btn.cget("state")) == "disabled"
+    a.roll_var.set("Roll ✓")
+    pump(a)
+    assert "can't print" in a.roll_msg.cget("text")
+
+
+def test_free_text_cap_in_widget(a):
+    a._apply_type("cf")
+    pump(a)
+    a.batch_var.set("")
+    a.batch_entry.insert(0, "x" * 40)
+    a.batch_entry.insert("end", "y")  # 41st character is refused by the validatecommand
+    pump(a)
+    assert len(a.batch_var.get()) == 40
+
+
+def test_warning_strip_for_rollover(a):
+    a._apply_type("peek")
+    a._placeholder_clear()
+    a.serial_var.set("PM-9998")
+    a.count_var.set("3")
+    pump(a)
+    assert a.warn_strip.winfo_manager() == "pack"
+    assert "PM-10000" in a.warn_label.cget("text")
+
+
+def test_calendar_keyboard(a):
+    a._apply_type("ink")
+    a._set_date(dt.date(2026, 11, 18))
+    pump(a)
+    a.date_entry.focus_force()
+    pump(a, 0.05)
+    a.date_entry.event_generate("<Return>")  # Enter on the field opens the picker
+    pump(a, 0.4)
+    win = a._cal_win
+    assert win is not None and win.winfo_ismapped()
+    for key in ("Right", "Right", "Down"):
+        win.focus_get().event_generate(f"<{key}>")
+    pump(a, 0.1)
+    win.focus_get().event_generate("<Return>")
+    pump(a, 0.3)
+    assert a._cal_win is None
+    assert a.date == dt.date(2026, 11, 27) and a.date_var.get() == "11/27/2026"
+    assert a.focus_get() is a.date_entry  # focus handed back
+    # Escape cancels without changing the date
+    a.date_entry.event_generate("<space>")
+    pump(a, 0.4)
+    a._cal_win.focus_get().event_generate("<Left>")
+    a._cal_win.focus_get().event_generate("<Escape>")
+    pump(a, 0.3)
+    assert a._cal_win is None and a.date == dt.date(2026, 11, 27)
+    a.set_today()
+    assert a.date == dt.date.today()
+
+
+def test_date_hidden_for_carbon_fiber(a):
+    a._apply_type("cf")
+    pump(a)
+    assert not a.date_group.winfo_manager() and a.cf_group.winfo_manager() == "pack"
+    a._apply_type("ink")
+    pump(a)
+    assert a.date_group.winfo_manager() == "pack" and not a.cf_group.winfo_manager()
+
+
+def test_build_runs_off_the_tk_thread(a):
+    a._apply_type("ink")
+    a._placeholder_clear()
+    a.serial_var.set("IS-1000")
+    a.count_var.set("100")
+    a.per_var.set("1")
+    pump(a)
+    a.generate()
+    assert a.busy and str(a.generate_btn.cget("text")) == "GENERATING..."
+    ticks = 0
+    end = time.time() + 60
+    while a.busy and time.time() < end:  # the window keeps answering while it builds
+        a.update()
+        ticks += 1
+        time.sleep(0.01)
+    wait_job(a)
+    assert len(a.job.items) == 100 and ticks > 5
+
+
+def test_print_layer_preview_uses_print_bitmap(a, monkeypatch):
+    calls = []
+    real = appmod.lg.print_bitmap
+    monkeypatch.setattr(appmod.lg, "print_bitmap", lambda page, dpi=300: calls.append(dpi) or real(page, dpi))
+    a._apply_type("ink")
+    a._placeholder_clear()
+    a.serial_var.set("IS-4095")
+    pump(a)
+    a.generate()
+    wait_job(a)
+    a.layer_var.set(True)
+    a._redraw_preview()
+    assert calls and calls[-1] == 300
+    assert "300 dpi" in a.preview_detail.cget("text")
+
+
+def test_settings_remembered(a):
+    a.set_appearance("Light")
+    a._apply_type("cf")
+    a.set_printer_dpi(203)
+    with open(a.settings.path, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    assert saved["appearance"] == "Light" and saved["label_type"] == "cf" and saved["printer_dpi"] == 203
+    a.set_printer_dpi(300)
+    a.set_appearance("System")
+
+
+def test_theme_switch_swaps_logo(a):
+    a.set_appearance("Dark")
+    pump(a)
+    assert a.mode == "dark"
+    dark_img = str(a.mark_label.cget("image"))
+    a.set_appearance("Light")
+    pump(a)
+    assert a.mode == "light" and str(a.mark_label.cget("image")) != dark_img
+    a.set_appearance("System")
+
+
+def test_min_size_fits_1366x768_at_125(a):
+    # 1366 x 768 at 125 %: work area about 1366 x 728 physical px, minus the title bar
+    assert b.px(b.MIN_W) * 1.25 <= 1366 - 16 and b.px(b.MIN_H) * 1.25 <= 728 - 40
+
+
+# ---------------------------------------------------------------- Prompt 4: printing and threaded export
+import zebra  # noqa: E402
+
+FAKE_ZEBRA = "Fake ZDesigner ZD421-300dpi ZPL"
+
+
+def ready_job(w, type_key="ink", start="IS-4095", count="2", per="2"):
+    w._apply_type(type_key)
+    w._placeholder_clear()
+    w.serial_var.set(start)
+    w.count_var.set(count)
+    w.per_var.set(per)
+    pump(w)
+    w.generate()
+    wait_job(w)
+
+
+def fake_printer(w, monkeypatch, mode="zpl", dpi=300, paper=(4.0, 6.0)):
+    sent = []
+    w.settings.set("printer_name", FAKE_ZEBRA)
+    w.settings.set("print_mode", mode)
+    w.settings.set("printer_dpi", 300)
+    w.settings.set("offset_x", 0)
+    w.settings.set("offset_y", 0)
+    monkeypatch.setattr(zebra, "device_info", lambda name: zebra.DeviceInfo(dpi, dpi, paper, (0, 0)))
+    w.sender = lambda printer, data, name: sent.append((printer, data))
+    return sent
+
+
+def wait_dialog(w, timeout=10):
+    end = time.time() + timeout
+    while w._confirm_dialog is None and time.time() < end:
+        pump(w, 0.05)
+    assert w._confirm_dialog is not None, "confirm dialog did not appear"
+    pump(w, 0.2)
+    return w._confirm_dialog
+
+
+def wait_idle(w, timeout=30):
+    end = time.time() + timeout
+    while w.busy and time.time() < end:
+        pump(w, 0.05)
+    assert not w.busy
+
+
+def test_spinbox_rejects_non_ascii_digits(a):
+    assert not a._ok_int("²", 10) and not a._ok_int("٣", 10) and not a._ok_int("1²", 100)
+    assert a._ok_int("10", 10)
+
+
+def test_confirm_comes_first_and_cancel_sends_nothing(a, monkeypatch):
+    sent = fake_printer(a, monkeypatch)
+    ready_job(a)
+    a.after(10, a.print_labels)  # print_labels waits in the dialog; drive it from the event loop
+    dlg = wait_dialog(a)
+    assert sent == []  # nothing before the operator confirms
+    assert dlg.focus_get() is dlg.cancel_btn  # focus starts on CANCEL
+    dlg.event_generate("<Return>")  # Enter on CANCEL cancels
+    pump(a, 0.3)
+    assert a._confirm_dialog is None and sent == []
+    assert "Nothing was sent" in a.status.cget("text")
+
+
+def test_confirm_then_zpl_is_sent_once(a, monkeypatch):
+    sent = fake_printer(a, monkeypatch)
+    ready_job(a)
+    a.after(10, a.print_labels)
+    dlg = wait_dialog(a)
+    dlg.print_btn.invoke()
+    pump(a, 0.2)
+    wait_idle(a)
+    assert len(sent) == 1
+    printer, data = sent[0]
+    assert printer == FAKE_ZEBRA and data.startswith(b"^XA") and data.count(b"^XA") == 2
+    decoded = zebra.decode_zpl(data.decode("ascii"))
+    assert [c for _, c in decoded] == [2, 2] and decoded[0][0].shape == (1800, 1200)
+    assert a.status.cget("text").startswith("Sent 4 labels to " + FAKE_ZEBRA)
+
+
+def test_print_failure_is_reported(a, monkeypatch):
+    fake_printer(a, monkeypatch)
+
+    def boom(printer, data, name):
+        raise zebra.PrintError("The printer is offline.")
+
+    a.sender = boom
+    ready_job(a, count="1", per="1")
+    a.after(10, a.print_labels)
+    wait_dialog(a).print_btn.invoke()
+    pump(a, 0.2)
+    wait_idle(a)
+    assert a.status.cget("text") == "Printing failed: The printer is offline."
+    assert str(a.status.cget("style")) == "FieldError.TLabel"
+
+
+def test_driver_mode_rebuilds_at_device_dpi(a, monkeypatch):
+    fake_printer(a, monkeypatch, mode="driver", dpi=600, paper=(8.5, 11.0))
+    printed = []
+    monkeypatch.setattr(zebra, "print_driver",
+                        lambda job, printer, ox, oy, rot: printed.append(job.dpi) or job.total_labels)
+    ready_job(a, count="1", per="1")
+    assert a.job.dpi == 300
+    a.after(10, a.print_labels)
+    dlg = wait_dialog(a)
+    texts = [w.cget("text") for w in dlg.body.winfo_children() for w in w.winfo_children()
+             if isinstance(w, appmod.ttk.Label)]
+    assert any("not 4 x 6 in" in t for t in texts)
+    assert any("rebuilt at 600 dpi" in t for t in texts)
+    dlg.print_btn.invoke()
+    pump(a, 0.2)
+    wait_idle(a)
+    assert printed == [600] and a.job.dpi == 600
+
+
+def test_alignment_test_prints_through_confirm(a, monkeypatch):
+    sent = fake_printer(a, monkeypatch)
+    a._apply_type("cf")
+    pump(a)
+    a.after(10, lambda: a.print_labels(alignment=True))
+    dlg = wait_dialog(a)
+    assert sent == []
+    dlg.print_btn.invoke()
+    pump(a, 0.2)
+    wait_idle(a)
+    (img, copies), = zebra.decode_zpl(sent[0][1].decode("ascii"))
+    assert copies == 1 and img[9:15, 600].any()  # frame line 1 mm (about 12 dots) inside the top edge
+
+
+def test_save_pdf_runs_off_the_tk_thread(a, monkeypatch, tmp_path):
+    ready_job(a, count="20", per="10")
+    path = str(tmp_path / "labels.pdf")
+    monkeypatch.setattr(appmod.filedialog, "asksaveasfilename", lambda **kw: path)
+    a.save_pdf()
+    assert a.busy  # export runs on the worker, the window keeps answering
+    wait_idle(a)
+    assert os.path.isfile(path) and a.saved_path == path
+    import pymupdf as fitz
+    assert fitz.open(path).page_count == 200
+
+
+def test_printer_setup_saves_and_validates_offsets(a, monkeypatch):
+    monkeypatch.setattr(zebra, "list_printers", lambda: [FAKE_ZEBRA, "Microsoft Print to PDF"])
+    monkeypatch.setattr(zebra, "device_info", lambda name: zebra.DeviceInfo(203, 203, (4.0, 6.0), (0, 0)))
+    a.settings.set("printer_name", FAKE_ZEBRA)
+    a.settings.set("print_mode", "")
+    d = appmod.PrinterSetupDialog(a)
+    pump(a, 0.4)
+    ok = d._ok_offset
+    assert ok("") and ok("-") and ok("-100") and ok("100") and ok("7")
+    assert not ok("101") and not ok("-101") and not ok("1.5") and not ok("²") and not ok("--1")
+    assert d.mode.get() == "zpl"
+    assert d.driver_line.kind == "error" and "203 dpi" in d.driver_line.cget("text")  # driver != 300
+    d.ox.set("12")
+    d.oy.set("-8")
+    pump(a, 0.1)
+    assert d.mm_labels[0][0].cget("text").startswith("+1.02 mm")
+    d.printer.set("Microsoft Print to PDF")
+    d._printer_changed(auto_mode=True)
+    assert d.mode.get() == "driver"  # non-Zebra printers fall back to the driver
+    d.save()
+    pump(a, 0.1)
+    s = a.settings
+    assert (s["printer_name"], s["print_mode"], s["offset_x"], s["offset_y"]) == ("Microsoft Print to PDF", "driver", 12, -8)
+
+
+def test_cf_serial_box_takes_only_the_digits(a):
+    a._apply_type("cf")
+    pump(a)
+    assert a.serial_prefix_lbl.winfo_manager() == "pack" and a.serial_prefix_lbl.cget("text") == "FR-"
+    assert a.serial_suffix_lbl.winfo_manager() == "pack" and a.serial_suffix_lbl.cget("text") == "-1600"
+    assert a.serial_var.get() == "e.g. 5001"  # placeholder
+    a._placeholder_clear()
+    a.serial_var.set("5001")
+    a.count_var.set("2")
+    a.batch_var.set("A4-07-01")
+    a.roll_var.set("Engineering")
+    pump(a)
+    assert a.serial_msg.cget("text") == "FR-5001-1600 to FR-5002-1600"
+    assert str(a.generate_btn.cget("state")) == "normal"
+    a.serial_var.set("5001-1700")
+    pump(a)
+    assert a.serial_msg.kind == "error" and "always end in -1600" in a.serial_msg.cget("text")
+    a._apply_type("ink")
+    pump(a)
+    assert not a.serial_prefix_lbl.winfo_manager() and not a.serial_suffix_lbl.winfo_manager()

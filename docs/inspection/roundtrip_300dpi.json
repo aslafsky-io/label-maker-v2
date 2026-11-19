@@ -1,0 +1,65 @@
+{
+ "ink/serial": {
+  "placeholder": "IS-4095",
+  "template_black_px": 950,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 133,
+  "kit_font_diff_pct": 14.0,
+  "kit_font_black_px": 899,
+  "kit_black_change_pct": -5.4
+ },
+ "ink/date": {
+  "placeholder": "6/18/2026",
+  "template_black_px": 1361,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 146,
+  "kit_font_diff_pct": 10.7,
+  "kit_font_black_px": 1297,
+  "kit_black_change_pct": -4.7
+ },
+ "peek/serial": {
+  "placeholder": "PM-5087",
+  "template_black_px": 1207,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 155,
+  "kit_font_diff_pct": 12.8,
+  "kit_font_black_px": 1128,
+  "kit_black_change_pct": -6.5
+ },
+ "peek/date": {
+  "placeholder": "6/18/2026",
+  "template_black_px": 1361,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 146,
+  "kit_font_diff_pct": 10.7,
+  "kit_font_black_px": 1297,
+  "kit_black_change_pct": -4.7
+ },
+ "cf/serial": {
+  "placeholder": "FR-5001-1600",
+  "template_black_px": 1703,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 220,
+  "kit_font_diff_pct": 12.9,
+  "kit_font_black_px": 1571,
+  "kit_black_change_pct": -7.8
+ },
+ "cf/batch": {
+  "placeholder": "A4-07-01",
+  "template_black_px": 939,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 127,
+  "kit_font_diff_pct": 13.5,
+  "kit_font_black_px": 890,
+  "kit_black_change_pct": -5.2
+ },
+ "cf/roll_id": {
+  "placeholder": "Engineering",
+  "template_black_px": 1468,
+  "layout_diff_px": 0,
+  "kit_font_diff_px": 151,
+  "kit_font_diff_pct": 10.3,
+  "kit_font_black_px": 1457,
+  "kit_black_change_pct": -0.7
+ }
+}

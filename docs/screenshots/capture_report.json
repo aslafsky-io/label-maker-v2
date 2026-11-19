@@ -1,0 +1,328 @@
+{
+ "shots": [
+  {
+   "name": "dark_100_1_ink",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_2_ink_calendar",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_3_peek_rollover",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_4_cf",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_5_cf_print_layer",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_6_cf_inline_error",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "dark_100_7_printer_setup",
+   "size": [
+    569,
+    593
+   ]
+  },
+  {
+   "name": "dark_100_8_confirm_print",
+   "size": [
+    400,
+    277
+   ]
+  },
+  {
+   "name": "light_100_1_ink",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_2_ink_calendar",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_3_peek_rollover",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_4_cf",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_5_cf_print_layer",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_6_cf_inline_error",
+   "size": [
+    1180,
+    720
+   ]
+  },
+  {
+   "name": "light_100_7_printer_setup",
+   "size": [
+    569,
+    593
+   ]
+  },
+  {
+   "name": "light_100_8_confirm_print",
+   "size": [
+    400,
+    277
+   ]
+  },
+  {
+   "name": "dark_150_1_ink",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_2_ink_calendar",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_3_peek_rollover",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_4_cf",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_5_cf_print_layer",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_6_cf_inline_error",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "dark_150_7_printer_setup",
+   "size": [
+    832,
+    848
+   ]
+  },
+  {
+   "name": "dark_150_8_confirm_print",
+   "size": [
+    610,
+    399
+   ]
+  },
+  {
+   "name": "light_150_1_ink",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_2_ink_calendar",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_3_peek_rollover",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_4_cf",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_5_cf_print_layer",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_6_cf_inline_error",
+   "size": [
+    1770,
+    1080
+   ]
+  },
+  {
+   "name": "light_150_7_printer_setup",
+   "size": [
+    832,
+    848
+   ]
+  },
+  {
+   "name": "light_150_8_confirm_print",
+   "size": [
+    610,
+    399
+   ]
+  },
+  {
+   "name": "min_125_cf_error_rollover",
+   "size": [
+    1200,
+    675
+   ]
+  }
+ ],
+ "fonts": {
+  "dark_100": {
+   "TkTextFont": "Montserrat",
+   "FONT_BODY": "Montserrat",
+   "FONT_LABEL": "Montserrat",
+   "FONT_LABEL_weight": "bold",
+   "FONT_BODY_MEDIUM": "Montserrat Medium",
+   "entry_widget": "Montserrat"
+  },
+  "light_100": {
+   "TkTextFont": "Montserrat",
+   "FONT_BODY": "Montserrat",
+   "FONT_LABEL": "Montserrat",
+   "FONT_LABEL_weight": "bold",
+   "FONT_BODY_MEDIUM": "Montserrat Medium",
+   "entry_widget": "Montserrat"
+  },
+  "dark_150": {
+   "TkTextFont": "Montserrat",
+   "FONT_BODY": "Montserrat",
+   "FONT_LABEL": "Montserrat",
+   "FONT_LABEL_weight": "bold",
+   "FONT_BODY_MEDIUM": "Montserrat Medium",
+   "entry_widget": "Montserrat"
+  },
+  "light_150": {
+   "TkTextFont": "Montserrat",
+   "FONT_BODY": "Montserrat",
+   "FONT_LABEL": "Montserrat",
+   "FONT_LABEL_weight": "bold",
+   "FONT_BODY_MEDIUM": "Montserrat Medium",
+   "entry_widget": "Montserrat"
+  }
+ },
+ "window": {
+  "dark_100": {
+   "size": [
+    1180,
+    720
+   ],
+   "minsize": [
+    960,
+    540
+   ],
+   "scale": 1.0
+  },
+  "light_100": {
+   "size": [
+    1180,
+    720
+   ],
+   "minsize": [
+    960,
+    540
+   ],
+   "scale": 1.0
+  },
+  "dark_150": {
+   "size": [
+    1770,
+    1080
+   ],
+   "minsize": [
+    1440,
+    810
+   ],
+   "scale": 1.5
+  },
+  "light_150": {
+   "size": [
+    1770,
+    1080
+   ],
+   "minsize": [
+    1440,
+    810
+   ],
+   "scale": 1.5
+  }
+ },
+ "min_125": {
+  "window": [
+   1200,
+   675
+  ],
+  "minsize": [
+   1200,
+   675
+  ],
+  "fields_scroll": true,
+  "roll_error_visible": true,
+  "generate_visible": true
+ }
+}

@@ -1,0 +1,19 @@
+# Python environment and caches (recreated by build.bat)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# PyInstaller output and logs (rebuild with build.bat)
+build/
+dist/
+build_bat_log.txt
+
+# Generated samples and test output
+output/
+
+# Source material: keep only the InDesign file and the label PDF
+context/*
+!context/Thermal Labels.indd
+!context/Thermal Labels.pdf
+*.idlk

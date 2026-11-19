@@ -1,0 +1,85 @@
+# IO Label Maker
+
+A Windows desktop app that fills in the variable fields on Impossible Objects' 4 x 6 thermal labels (Ink, PEEK, Carbon Fiber) and prints them on a Zebra ZD421t (300 dpi). The labels' colour art (yellow title bar, IO logo, red GHS diamonds) is pre-printed on the roll; the Zebra prints only the black layer: titles, text, rules, the S/N, date, batch and roll values, the QR code, and on PEEK and Carbon Fiber a black box over the GHS diamonds.
+
+Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; that file describes the app as built and is the reference for rebuilding it.
+
+## What it does
+
+- Choose the label type, the starting S/N, the number of S/Ns (1 to 100) and labels per S/N (1 to 10); pick the manufacture date from a calendar (Ink, PEEK) or type Batch and Roll ID (Carbon Fiber).
+- Checks everything as you type (S/N format, the 9999 rollover, whether text fits on the label) and shows each problem in words under its field.
+- **GENERATE** builds the labels; the preview shows each S/N in colour or as the exact dots the Zebra will print.
+- **SAVE PDF** (print layer, or with artwork for viewing), **OPEN PDF**, **PRINT** (ZPL straight to the Zebra, or through a Windows driver), **PRINTER SETUP** (printer, resolution, position offset, alignment test).
+- Light and dark appearance, following Windows unless you choose one.
+
+## Running it
+
+- **The .exe:** `dist\IO Label Maker.exe`. One file, no install, no Python needed. Copy it anywhere and double-click.
+- **From source** (development): `.venv\Scripts\pythonw app.py`.
+- **Command line** (no window, for testing): `.venv\Scripts\python labelgen.py --type cf --start 5001 --serials 3 --per 2 --batch A4-07-01 --roll Engineering [--date 2026-06-18] [--artwork] [--dpi 300] [--out path]`.
+
+## Rebuilding the .exe
+
+Run **`build.bat`** in the project folder (needs Python 3.11, 64-bit). It:
+
+1. deletes and recreates `.venv`,
+2. installs the pinned versions in `requirements-dev.txt` (which includes `requirements.txt`),
+3. runs the test suite (`pytest`; the window tests need a Windows desktop session; `build.bat --skip-tests` skips them),
+4. runs PyInstaller with `label_maker.spec` → **`dist\IO Label Maker.exe`** (about 47 MB).
+
+To check a built .exe end to end without a printer, set `LABELMAKER_SELFTEST` to an empty folder and run it (see `selftest.py`).
+
+## Settings
+
+`%APPDATA%\IO Label Maker\settings.json`: appearance, last label type, output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
+
+## Zebra setup
+
+Full step-by-step for the first print: **[docs/FIRST_PRINT_CHECKLIST.md](docs/FIRST_PRINT_CHECKLIST.md)**.
+
+- **Driver:** install Zebra's **ZDesigner** driver for the ZD421t, connect by USB, set the driver's label size to 4 x 6 in, print the driver's test label.
+- **Media calibration** is done on the printer (SmartCal), never by the app. The app sends only `^XA ^PW ^LL ^FO ^GF ^FS ^PQ ^XZ`: it never changes darkness, speed, media type, sensors or calibration.
+- **PRINTER SETUP:** choose the ZD421t, mode **ZPL**, **300 dpi**. If the driver reports a different resolution the dialog warns in Magenta.
+- **Alignment test** (in PRINTER SETUP): prints one label with sample values, a frame 1 mm inside the edge and crosshairs where each value starts, so you can see how the black layer sits on the pre-printed art.
+- **Offsets:** X and Y in printer dots, -100 to 100. +X moves the print right, +Y down, as you read the label. At 300 dpi, 12 dots ≈ 1 mm.
+- **Turn print 180°:** only if the roll comes out with its art upside down relative to the print.
+- **ZPL graphics: Compressed (Z64)** by default (about 23 KB per label). If the printer prints nothing or an error for the graphic, choose **Uncompressed** (about 540 KB per label, slower, no checksum).
+- Every PRINT shows a confirm dialog first (printer, mode, dpi, offset, label count, S/N range); focus starts on CANCEL.
+- **Windows driver mode** (for non-Zebra printers or testing): the label is drawn at exactly 4 x 6 in at the driver's resolution, never fitted to the page.
+
+## Updating a label template
+
+The templates are `assets\Thermal Labels.pdf`: six pages, each label as COLOR (everything) and PRINT LAYER (pre-printed elements hidden). See DECISIONS 2.
+
+1. Edit the InDesign file and **export the PDF into `context\Thermal Labels.pdf`** (same page order and pairs; metric kerning; keep the placeholder values in the variable fields).
+2. **Copy it to `assets\Thermal Labels.pdf`.**
+3. Run `.venv\Scripts\python tools\inspect_template.py`: writes `docs\inspection\report.json` and renders. Check field origins, frames, colours, the pre-printed element list and the black box margin.
+4. Run `.venv\Scripts\python tools\build_spacing_and_qr.py`: checks the field spacing against the kit font, re-exports `assets\kerning_kit_regular.json` and `assets\qr_modules_29x29.txt`. It stops with an error if a field is no longer set in kit Montserrat Regular with metric kerning.
+5. Update **`label_config.py`** with any changed page indexes, placeholders, origins, InDesign frames or QR position (all numbers come from step 3).
+6. Run the tests (`.venv\Scripts\python -m pytest -q`): the placeholder round trip compares each field with the new template.
+7. Record the new PDF's size, date and SHA-256 and any changed numbers in DECISIONS.md, then run `build.bat`.
+
+A new label type is a new entry in `label_config.LABEL_TYPES` (and its pages in the PDF).
+
+## Dynamic QR codes (off)
+
+Every label prints the template's QR (https://impossible-objects.com/). To give each label its own QR content:
+
+1. In `labelgen.py`, make `qr_payload(type_key, fields)` return the text to encode; `fields` holds the label's values, including `fields["serial"]`.
+2. Set `DYNAMIC_QR = True` in `labelgen.py`.
+3. Rebuild. The code is drawn on whole printer dots inside the template QR's area; content too long for at least 3 dots per module is refused with a clear error. See DECISIONS 5.6.
+
+## Project layout
+
+| Path | What |
+| --- | --- |
+| `app.py`, `theme.py`, `branding.py` | The window, its ttk styles, the IO brand tokens (the only place with colour values) |
+| `labelgen.py`, `label_config.py` | The label engine and the per-type configuration |
+| `zebra.py` | ZPL encoding, sending, Windows driver printing |
+| `selftest.py` | End-to-end check of a built .exe (runs only with `LABELMAKER_SELFTEST` set) |
+| `assets\`, `fonts\` | Template PDF, logos, icon, kerning table, QR grid; Montserrat 8.000 with its OFL licence |
+| `tests\` | pytest suite (engine, window, printing) |
+| `tools\` | Template inspection, spacing/QR export, icon, screenshots, sample labels |
+| `docs\` | Standards copies, inspection output, screenshots, first-print checklist, printer-PC font check |
+| `context\` | Source material (InDesign file, PDF exports, IO standards packages): read-only |
+| `label_maker.spec`, `build.bat` | The .exe build |

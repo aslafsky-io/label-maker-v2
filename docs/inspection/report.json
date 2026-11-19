@@ -1,0 +1,1531 @@
+{
+ "pages": [
+  {
+   "index": 0,
+   "label": "CarbonFiber",
+   "version": "COLOR",
+   "title": "CBAM Carbon Fiber",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 28,
+   "n_drawings": 258,
+   "n_images": 3
+  },
+  {
+   "index": 1,
+   "label": "CarbonFiber",
+   "version": "PRINT",
+   "title": "CBAM Carbon Fiber",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 28,
+   "n_drawings": 257,
+   "n_images": 0
+  },
+  {
+   "index": 2,
+   "label": "Ink",
+   "version": "COLOR",
+   "title": "CBAM INK",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 26,
+   "n_drawings": 255,
+   "n_images": 3
+  },
+  {
+   "index": 3,
+   "label": "Ink",
+   "version": "PRINT",
+   "title": "CBAM INK",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 26,
+   "n_drawings": 254,
+   "n_images": 0
+  },
+  {
+   "index": 4,
+   "label": "PEEK",
+   "version": "COLOR",
+   "title": "CBAM PEEK",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 23,
+   "n_drawings": 256,
+   "n_images": 3
+  },
+  {
+   "index": 5,
+   "label": "PEEK",
+   "version": "PRINT",
+   "title": "CBAM PEEK",
+   "size_pt": [
+    288.0,
+    432.0
+   ],
+   "rotation": 0,
+   "n_spans": 23,
+   "n_drawings": 255,
+   "n_images": 0
+  }
+ ],
+ "pairs": {
+  "CarbonFiber": {
+   "COLOR": 0,
+   "PRINT": 1
+  },
+  "Ink": {
+   "COLOR": 2,
+   "PRINT": 3
+  },
+  "PEEK": {
+   "COLOR": 4,
+   "PRINT": 5
+  }
+ },
+ "embedded_fonts": {
+  "416": {
+   "postscript": "VZIYEY+Montserrat-Thin",
+   "version": "Version 9.000",
+   "usWeightClass": 100,
+   "matches_kit": "Regular",
+   "per_kit": {
+    "Regular": {
+     "max_adv_diff": 10,
+     "mean_adv_diff": 0.14,
+     "glyphs_compared": 94
+    },
+    "Medium": {
+     "max_adv_diff": 20,
+     "mean_adv_diff": 8.6,
+     "glyphs_compared": 94
+    },
+    "Bold": {
+     "max_adv_diff": 64,
+     "mean_adv_diff": 28.76,
+     "glyphs_compared": 94
+    }
+   }
+  },
+  "425": {
+   "postscript": "KGTKGU+Montserrat-Thin",
+   "version": "Version 9.000",
+   "usWeightClass": 100,
+   "matches_kit": "Medium",
+   "per_kit": {
+    "Regular": {
+     "max_adv_diff": 20,
+     "mean_adv_diff": 8.47,
+     "glyphs_compared": 94
+    },
+    "Medium": {
+     "max_adv_diff": 10,
+     "mean_adv_diff": 0.12,
+     "glyphs_compared": 94
+    },
+    "Bold": {
+     "max_adv_diff": 46,
+     "mean_adv_diff": 20.28,
+     "glyphs_compared": 94
+    }
+   }
+  }
+ },
+ "fields": {
+  "Ink": {
+   "S/N": {
+    "placeholder": "IS-4095",
+    "page_print": 3,
+    "page_color": 2,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     -18.0,
+     -8.0
+    ],
+    "origin_pt": [
+     148.5,
+     104.152
+    ],
+    "bbox_pt": [
+     148.5,
+     95.242,
+     182.907,
+     108.229
+    ],
+    "baseline_y_pt": 104.152,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 34.407,
+    "span_bbox_width_pt": 34.407,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 34.407,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 34.173
+     },
+     "Medium": {
+      "width_same_kerning_pt": 34.803,
+      "diff_pt": 0.396,
+      "width_no_kerning_pt": 34.569
+     },
+     "Bold": {
+      "width_same_kerning_pt": 35.802,
+      "diff_pt": 1.395,
+      "width_no_kerning_pt": 35.568
+     }
+    },
+    "indesign_frame": [
+     148.5,
+     95.44,
+     259.38,
+     107.5
+    ],
+    "rule_above_x_end": 261.08,
+    "next_column_or_margin_x": 270.0,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.58,
+    "usable_width_to_next_column_pt": 121.5
+   },
+   "Manufacture Date": {
+    "placeholder": "6/18/2026",
+    "page_print": 3,
+    "page_color": 2,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     -10.0,
+     -30.0,
+     2.1,
+     2.0
+    ],
+    "origin_pt": [
+     148.5,
+     138.737
+    ],
+    "bbox_pt": [
+     148.5,
+     129.827,
+     190.988,
+     142.814
+    ],
+    "baseline_y_pt": 138.737,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 42.488,
+    "span_bbox_width_pt": 42.488,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 42.488,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 42.165
+     },
+     "Medium": {
+      "width_same_kerning_pt": 43.226,
+      "diff_pt": 0.738,
+      "width_no_kerning_pt": 42.903
+     },
+     "Bold": {
+      "width_same_kerning_pt": 45.044,
+      "diff_pt": 2.556,
+      "width_no_kerning_pt": 44.721
+     }
+    },
+    "indesign_frame": [
+     148.5,
+     130.03,
+     259.38,
+     142.08
+    ],
+    "rule_above_x_end": 261.08,
+    "next_column_or_margin_x": 270.0,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.58,
+    "usable_width_to_next_column_pt": 121.5
+   }
+  },
+  "PEEK": {
+   "S/N": {
+    "placeholder": "PM-5087",
+    "page_print": 5,
+    "page_color": 4,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     10.0
+    ],
+    "origin_pt": [
+     148.5,
+     104.152
+    ],
+    "bbox_pt": [
+     148.5,
+     95.242,
+     189.0,
+     108.229
+    ],
+    "baseline_y_pt": 104.152,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 40.5,
+    "span_bbox_width_pt": 40.5,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 40.5,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 40.59
+     },
+     "Medium": {
+      "width_same_kerning_pt": 40.797,
+      "diff_pt": 0.297,
+      "width_no_kerning_pt": 40.887
+     },
+     "Bold": {
+      "width_same_kerning_pt": 41.553,
+      "diff_pt": 1.053,
+      "width_no_kerning_pt": 41.643
+     }
+    },
+    "indesign_frame": [
+     148.5,
+     95.44,
+     259.38,
+     107.5
+    ],
+    "rule_above_x_end": 261.08,
+    "next_column_or_margin_x": 270.0,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.58,
+    "usable_width_to_next_column_pt": 121.5
+   },
+   "Manufacture Date": {
+    "placeholder": "6/18/2026",
+    "page_print": 5,
+    "page_color": 4,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     -10.0,
+     -30.0,
+     2.1,
+     2.0
+    ],
+    "origin_pt": [
+     148.5,
+     138.737
+    ],
+    "bbox_pt": [
+     148.5,
+     129.827,
+     190.988,
+     142.814
+    ],
+    "baseline_y_pt": 138.737,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 42.488,
+    "span_bbox_width_pt": 42.488,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 42.488,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 42.165
+     },
+     "Medium": {
+      "width_same_kerning_pt": 43.226,
+      "diff_pt": 0.738,
+      "width_no_kerning_pt": 42.903
+     },
+     "Bold": {
+      "width_same_kerning_pt": 45.044,
+      "diff_pt": 2.556,
+      "width_no_kerning_pt": 44.721
+     }
+    },
+    "indesign_frame": [
+     148.5,
+     130.03,
+     259.38,
+     142.08
+    ],
+    "rule_above_x_end": 261.08,
+    "next_column_or_margin_x": 270.0,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.58,
+    "usable_width_to_next_column_pt": 121.5
+   }
+  },
+  "CarbonFiber": {
+   "S/N": {
+    "placeholder": "FR-5001-1600",
+    "page_print": 1,
+    "page_color": 0,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     17.0
+    ],
+    "origin_pt": [
+     18.0,
+     104.152
+    ],
+    "bbox_pt": [
+     18.0,
+     95.242,
+     77.832,
+     108.229
+    ],
+    "baseline_y_pt": 104.152,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 59.832,
+    "span_bbox_width_pt": 59.832,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 59.832,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 59.985
+     },
+     "Medium": {
+      "width_same_kerning_pt": 60.39,
+      "diff_pt": 0.558,
+      "width_no_kerning_pt": 60.543
+     },
+     "Bold": {
+      "width_same_kerning_pt": 61.749,
+      "diff_pt": 1.917,
+      "width_no_kerning_pt": 61.902
+     }
+    },
+    "indesign_frame": [
+     18.0,
+     95.44,
+     128.88,
+     107.5
+    ],
+    "rule_above_x_end": 130.93,
+    "next_column_or_margin_x": 148.5,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.93,
+    "usable_width_to_next_column_pt": 130.5
+   },
+   "Batch": {
+    "placeholder": "A4-07-01",
+    "page_print": 1,
+    "page_color": 0,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.008,
+    "word_space_Tw": -0.008,
+    "kerning_TJ": [
+     23.0,
+     -2.0,
+     16.0,
+     58.0,
+     8.0
+    ],
+    "origin_pt": [
+     148.5,
+     104.152
+    ],
+    "bbox_pt": [
+     148.5,
+     95.242,
+     187.821,
+     108.229
+    ],
+    "baseline_y_pt": 104.152,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 39.321,
+    "span_bbox_width_pt": 39.321,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 39.321,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 40.248
+     },
+     "Medium": {
+      "width_same_kerning_pt": 39.798,
+      "diff_pt": 0.477,
+      "width_no_kerning_pt": 40.725
+     },
+     "Bold": {
+      "width_same_kerning_pt": 40.95,
+      "diff_pt": 1.629,
+      "width_no_kerning_pt": 41.877
+     }
+    },
+    "indesign_frame": [
+     148.5,
+     95.44,
+     259.38,
+     107.5
+    ],
+    "rule_above_x_end": 261.08,
+    "next_column_or_margin_x": 270.0,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.58,
+    "usable_width_to_next_column_pt": 121.5
+   },
+   "Roll ID": {
+    "placeholder": "Engineering",
+    "page_print": 1,
+    "page_color": 0,
+    "font_pdf_name": "Montserrat-Thin",
+    "font_xref": 416,
+    "font_actual_weight": "Regular",
+    "size_pt": 9.0,
+    "color": "#231f20",
+    "tracking_Tc_em": 0.0,
+    "word_space_Tw": 0.0,
+    "kerning_TJ": [
+     8.1
+    ],
+    "origin_pt": [
+     18.0,
+     138.737
+    ],
+    "bbox_pt": [
+     18.0,
+     129.827,
+     73.853,
+     142.814
+    ],
+    "baseline_y_pt": 138.737,
+    "same_on_color_page": true,
+    "measured_ink_advance_pt": 55.853,
+    "span_bbox_width_pt": 55.853,
+    "kit": {
+     "Regular": {
+      "width_same_kerning_pt": 55.853,
+      "diff_pt": 0.0,
+      "width_no_kerning_pt": 55.926
+     },
+     "Medium": {
+      "width_same_kerning_pt": 56.492,
+      "diff_pt": 0.639,
+      "width_no_kerning_pt": 56.565
+     },
+     "Bold": {
+      "width_same_kerning_pt": 57.878,
+      "diff_pt": 2.025,
+      "width_no_kerning_pt": 57.951
+     }
+    },
+    "indesign_frame": [
+     18.0,
+     130.03,
+     128.88,
+     142.08
+    ],
+    "rule_above_x_end": 130.93,
+    "next_column_or_margin_x": 148.5,
+    "usable_width_to_frame_edge_pt": 110.88,
+    "usable_width_to_rule_end_pt": 112.93,
+    "usable_width_to_next_column_pt": 130.5
+   }
+  }
+ },
+ "pair_alignment": {
+  "CarbonFiber": {
+   "common_elements": 285,
+   "offsets": [],
+   "max_offset_pt": 0.0
+  },
+  "Ink": {
+   "common_elements": 280,
+   "offsets": [],
+   "max_offset_pt": 0.0
+  },
+  "PEEK": {
+   "common_elements": 278,
+   "offsets": [],
+   "max_offset_pt": 0.0
+  }
+ },
+ "preprinted_diff": {
+  "CarbonFiber": {
+   "only_on_color": [
+    [
+     "draw",
+     "s",
+     "None",
+     "#ffc846",
+     "4.0",
+     "(18.0, 42.62, 270.0, 42.62)"
+    ],
+    [
+     "image",
+     "441",
+     "307",
+     "112",
+     "(17.394, 391.885, 91.069, 418.636)"
+    ],
+    [
+     "image",
+     "442",
+     "114",
+     "114",
+     "(51.849, 340.129, 79.191, 367.471)"
+    ],
+    [
+     "image",
+     "443",
+     "114",
+     "114",
+     "(19.0, 340.129, 46.342, 367.471)"
+    ]
+   ],
+   "only_on_print": []
+  },
+  "Ink": {
+   "only_on_color": [
+    [
+     "draw",
+     "s",
+     "None",
+     "#ffc846",
+     "4.0",
+     "(18.0, 42.62, 270.0, 42.62)"
+    ],
+    [
+     "image",
+     "441",
+     "307",
+     "112",
+     "(17.394, 391.885, 91.069, 418.636)"
+    ],
+    [
+     "image",
+     "442",
+     "114",
+     "114",
+     "(51.849, 340.129, 79.191, 367.471)"
+    ],
+    [
+     "image",
+     "443",
+     "114",
+     "114",
+     "(19.0, 340.129, 46.342, 367.471)"
+    ]
+   ],
+   "only_on_print": []
+  },
+  "PEEK": {
+   "only_on_color": [
+    [
+     "draw",
+     "s",
+     "None",
+     "#ffc846",
+     "4.0",
+     "(18.0, 42.62, 270.0, 42.62)"
+    ],
+    [
+     "image",
+     "441",
+     "307",
+     "112",
+     "(17.394, 391.885, 91.069, 418.636)"
+    ],
+    [
+     "image",
+     "442",
+     "114",
+     "114",
+     "(51.849, 340.129, 79.191, 367.471)"
+    ],
+    [
+     "image",
+     "443",
+     "114",
+     "114",
+     "(19.0, 340.129, 46.342, 367.471)"
+    ]
+   ],
+   "only_on_print": []
+  }
+ },
+ "print_layer_colors": {
+  "CarbonFiber": {
+   "page": 1,
+   "colour_counts": {
+    "#231f20": 262,
+    "#121312": 10,
+    "#333232": 13
+   },
+   "non_near_black": [
+    {
+     "kind": "text",
+     "text": "3455 Commercial Ave",
+     "color": "#333232",
+     "bbox": [
+      205.12,
+      394.23,
+      269.96,
+      402.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": "Northbrook, IL 60062",
+     "color": "#333232",
+     "bbox": [
+      206.34,
+      401.23,
+      269.96,
+      409.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": " (847) 400-9582",
+     "color": "#333232",
+     "bbox": [
+      223.3,
+      408.23,
+      269.96,
+      416.89
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.0,
+      72.2,
+      187.5,
+      72.2
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.32,
+      204.29,
+      187.5,
+      204.29
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      241.84,
+      139.5,
+      241.84
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      302.44,
+      139.5,
+      302.44
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      92.78,
+      261.08,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      127.36,
+      261.08,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      92.78,
+      130.93,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      127.36,
+      130.93,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      161.95,
+      130.93,
+      161.95
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      161.95,
+      261.08,
+      161.95
+     ]
+    }
+   ],
+   "images": 0,
+   "shadings_or_patterns": false,
+   "raster_colours_aa_off": {
+    "#131313": 38247,
+    "#231f20": 26809,
+    "#333333": 9877,
+    "#ffffff": 914083
+   },
+   "cmyk_operators": [
+    "0 0 0 1",
+    "0.692 0.634 0.622 0.587",
+    "0.729 0.669 0.664 0.822"
+   ]
+  },
+  "Ink": {
+   "page": 3,
+   "colour_counts": {
+    "#121312": 7,
+    "#231f20": 262,
+    "#333232": 11
+   },
+   "non_near_black": [
+    {
+     "kind": "text",
+     "text": "3455 Commercial Ave",
+     "color": "#333232",
+     "bbox": [
+      205.12,
+      394.23,
+      269.96,
+      402.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": "Northbrook, IL 60062",
+     "color": "#333232",
+     "bbox": [
+      206.34,
+      401.23,
+      269.96,
+      409.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": " (847) 400-9582",
+     "color": "#333232",
+     "bbox": [
+      223.3,
+      408.23,
+      269.96,
+      416.89
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.0,
+      72.2,
+      187.5,
+      72.2
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.32,
+      170.29,
+      187.5,
+      170.29
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      92.78,
+      261.08,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      127.36,
+      261.08,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      92.78,
+      130.93,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      127.36,
+      130.93,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      208.19,
+      100.5,
+      208.19
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      302.79,
+      100.5,
+      302.79
+     ]
+    }
+   ],
+   "images": 0,
+   "shadings_or_patterns": false,
+   "raster_colours_aa_off": {
+    "#131313": 14085,
+    "#231f20": 28344,
+    "#333333": 8398,
+    "#ffffff": 938189
+   },
+   "cmyk_operators": [
+    "0 0 0 1",
+    "0.692 0.634 0.622 0.587",
+    "0.729 0.669 0.664 0.822"
+   ]
+  },
+  "PEEK": {
+   "page": 5,
+   "colour_counts": {
+    "#121312": 8,
+    "#333232": 11,
+    "#231f20": 259
+   },
+   "non_near_black": [
+    {
+     "kind": "text",
+     "text": "3455 Commercial Ave",
+     "color": "#333232",
+     "bbox": [
+      205.12,
+      394.23,
+      269.96,
+      402.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": "Northbrook, IL 60062",
+     "color": "#333232",
+     "bbox": [
+      206.34,
+      401.23,
+      269.96,
+      409.89
+     ]
+    },
+    {
+     "kind": "text",
+     "text": " (847) 400-9582",
+     "color": "#333232",
+     "bbox": [
+      223.3,
+      408.23,
+      269.96,
+      416.89
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.0,
+      72.2,
+      187.5,
+      72.2
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 1.25,
+     "bbox": [
+      18.32,
+      170.29,
+      187.5,
+      170.29
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      92.78,
+      261.08,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      148.5,
+      127.36,
+      261.08,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      92.78,
+      130.93,
+      92.78
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.35,
+      127.36,
+      130.93,
+      127.36
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      209.84,
+      139.5,
+      209.84
+     ]
+    },
+    {
+     "kind": "vector stroke",
+     "color": "#333232",
+     "width": 0.75,
+     "bbox": [
+      18.0,
+      270.44,
+      139.5,
+      270.44
+     ]
+    }
+   ],
+   "images": 0,
+   "shadings_or_patterns": false,
+   "raster_colours_aa_off": {
+    "#131313": 34942,
+    "#231f20": 24974,
+    "#333333": 8605,
+    "#ffffff": 920495
+   },
+   "cmyk_operators": [
+    "0 0 0 1",
+    "0.692 0.634 0.622 0.587",
+    "0.729 0.669 0.664 0.822"
+   ]
+  }
+ },
+ "black_box": {
+  "red_extent_pt_600dpi": [
+   19.2,
+   340.32,
+   79.2,
+   367.32
+  ],
+  "any_nonwhite_extent_pt_600dpi": [
+   18.96,
+   340.08,
+   79.2,
+   367.56
+  ],
+  "diamond_image_rects": [
+   [
+    51.85,
+    340.13,
+    79.19,
+    367.47
+   ],
+   [
+    19.0,
+    340.13,
+    46.34,
+    367.47
+   ]
+  ],
+  "labels": {
+   "CarbonFiber": {
+    "COLOR": [
+     {
+      "rect": [
+       14.7,
+       336.1,
+       83.4,
+       371.8
+      ],
+      "fill": "#121312",
+      "opacity": 1.0
+     }
+    ],
+    "PRINT": [
+     {
+      "rect": [
+       14.7,
+       336.1,
+       83.4,
+       371.8
+      ],
+      "fill": "#121312",
+      "opacity": 1.0
+     }
+    ],
+    "margin_vs_red": {
+     "left": {
+      "pt": 4.5,
+      "mm": 1.588,
+      "dots": 12.69,
+      "under_1mm": "False"
+     },
+     "top": {
+      "pt": 4.22,
+      "mm": 1.489,
+      "dots": 11.9,
+      "under_1mm": "False"
+     },
+     "right": {
+      "pt": 4.2,
+      "mm": 1.482,
+      "dots": 11.84,
+      "under_1mm": "False"
+     },
+     "bottom": {
+      "pt": 4.48,
+      "mm": 1.58,
+      "dots": 12.63,
+      "under_1mm": "False"
+     }
+    },
+    "margin_vs_any_nonwhite": {
+     "left": {
+      "pt": 4.26,
+      "mm": 1.503,
+      "dots": 12.01,
+      "under_1mm": "False"
+     },
+     "top": {
+      "pt": 3.98,
+      "mm": 1.404,
+      "dots": 11.22,
+      "under_1mm": "False"
+     },
+     "right": {
+      "pt": 4.2,
+      "mm": 1.482,
+      "dots": 11.84,
+      "under_1mm": "False"
+     },
+     "bottom": {
+      "pt": 4.24,
+      "mm": 1.496,
+      "dots": 11.95,
+      "under_1mm": "False"
+     }
+    }
+   },
+   "Ink": {
+    "COLOR": [],
+    "PRINT": []
+   },
+   "PEEK": {
+    "COLOR": [
+     {
+      "rect": [
+       14.7,
+       336.1,
+       83.4,
+       371.8
+      ],
+      "fill": "#121312",
+      "opacity": 1.0
+     }
+    ],
+    "PRINT": [
+     {
+      "rect": [
+       14.7,
+       336.1,
+       83.4,
+       371.8
+      ],
+      "fill": "#121312",
+      "opacity": 1.0
+     }
+    ],
+    "margin_vs_red": {
+     "left": {
+      "pt": 4.5,
+      "mm": 1.588,
+      "dots": 12.69,
+      "under_1mm": "False"
+     },
+     "top": {
+      "pt": 4.22,
+      "mm": 1.489,
+      "dots": 11.9,
+      "under_1mm": "False"
+     },
+     "right": {
+      "pt": 4.2,
+      "mm": 1.482,
+      "dots": 11.84,
+      "under_1mm": "False"
+     },
+     "bottom": {
+      "pt": 4.48,
+      "mm": 1.58,
+      "dots": 12.63,
+      "under_1mm": "False"
+     }
+    },
+    "margin_vs_any_nonwhite": {
+     "left": {
+      "pt": 4.26,
+      "mm": 1.503,
+      "dots": 12.01,
+      "under_1mm": "False"
+     },
+     "top": {
+      "pt": 3.98,
+      "mm": 1.404,
+      "dots": 11.22,
+      "under_1mm": "False"
+     },
+     "right": {
+      "pt": 4.2,
+      "mm": 1.482,
+      "dots": 11.84,
+      "under_1mm": "False"
+     },
+     "bottom": {
+      "pt": 4.24,
+      "mm": 1.496,
+      "dots": 11.95,
+      "under_1mm": "False"
+     }
+    }
+   }
+  }
+ },
+ "qr": {
+  "CarbonFiber": {
+   "bbox_pt": [
+    223.929,
+    332.11,
+    267.866,
+    376.065
+   ],
+   "size_pt": [
+    43.937,
+    43.955
+   ],
+   "paths": 246,
+   "path_items": 246,
+   "item_kinds": [
+    "re"
+   ],
+   "fill": "#231f20",
+   "distinct_heights": [
+    1.516,
+    1.517,
+    3.031,
+    3.032,
+    4.547,
+    6.063,
+    7.578,
+    7.579
+   ],
+   "distinct_widths": [
+    1.497,
+    1.516,
+    1.517
+   ]
+  },
+  "Ink": {
+   "bbox_pt": [
+    223.929,
+    332.11,
+    267.866,
+    376.065
+   ],
+   "size_pt": [
+    43.937,
+    43.955
+   ],
+   "paths": 246,
+   "path_items": 246,
+   "item_kinds": [
+    "re"
+   ],
+   "fill": "#231f20",
+   "distinct_heights": [
+    1.516,
+    1.517,
+    3.031,
+    3.032,
+    4.547,
+    6.063,
+    7.578,
+    7.579
+   ],
+   "distinct_widths": [
+    1.497,
+    1.516,
+    1.517
+   ]
+  },
+  "PEEK": {
+   "bbox_pt": [
+    223.929,
+    332.11,
+    267.866,
+    376.065
+   ],
+   "size_pt": [
+    43.937,
+    43.955
+   ],
+   "paths": 246,
+   "path_items": 246,
+   "item_kinds": [
+    "re"
+   ],
+   "fill": "#231f20",
+   "distinct_heights": [
+    1.516,
+    1.517,
+    3.031,
+    3.032,
+    4.547,
+    6.063,
+    7.578,
+    7.579
+   ],
+   "distinct_widths": [
+    1.497,
+    1.516,
+    1.517
+   ]
+  },
+  "finder_row_runs_px_1200dpi": [
+   177,
+   25,
+   50,
+   127,
+   50,
+   26,
+   75,
+   26,
+   176
+  ],
+  "render_1200dpi": "docs\\inspection\\qr_1200dpi.png"
+ },
+ "logo": {
+  "xref": 433,
+  "smask_xref": 441,
+  "pixels": [
+   307,
+   112
+  ],
+  "filter": "DCTDecode",
+  "colorspace": "DeviceRGB",
+  "placed_rect_pt": [
+   17.39,
+   391.89,
+   91.07,
+   418.64
+  ],
+  "effective_ppi": 300.0,
+  "circle_mark_box_px": [
+   4,
+   6,
+   105,
+   107
+  ],
+  "circle_mark_size_px": [
+   101,
+   101
+  ]
+ },
+ "stroke_weight": {
+  "Ink/S/N": {
+   "PDF": 1.0,
+   "Regular": 0.9907,
+   "Medium": 1.3078,
+   "Bold": 2.0002
+  },
+  "Ink/Manufacture Date": {
+   "PDF": 1.0,
+   "Regular": 0.9971,
+   "Medium": 1.3059,
+   "Bold": 1.9687
+  },
+  "PEEK/S/N": {
+   "PDF": 1.0,
+   "Regular": 0.9919,
+   "Medium": 1.2943,
+   "Bold": 1.9554
+  },
+  "PEEK/Manufacture Date": {
+   "PDF": 1.0,
+   "Regular": 0.9971,
+   "Medium": 1.3059,
+   "Bold": 1.9687
+  },
+  "CarbonFiber/S/N": {
+   "PDF": 1.0,
+   "Regular": 0.9816,
+   "Medium": 1.2951,
+   "Bold": 1.9911
+  },
+  "CarbonFiber/Batch": {
+   "PDF": 1.0,
+   "Regular": 0.9899,
+   "Medium": 1.3056,
+   "Bold": 2.0169
+  },
+  "CarbonFiber/Roll ID": {
+   "PDF": 1.0,
+   "Regular": 1.0068,
+   "Medium": 1.3166,
+   "Bold": 2.0083
+  }
+ },
+ "renders": {
+  "0": "docs\\inspection\\renders\\p0_CarbonFiber_COLOR_203dpi.png",
+  "1": "docs\\inspection\\renders\\p1_CarbonFiber_PRINT_203dpi.png",
+  "2": "docs\\inspection\\renders\\p2_Ink_COLOR_203dpi.png",
+  "3": "docs\\inspection\\renders\\p3_Ink_PRINT_203dpi.png",
+  "4": "docs\\inspection\\renders\\p4_PEEK_COLOR_203dpi.png",
+  "5": "docs\\inspection\\renders\\p5_PEEK_PRINT_203dpi.png",
+  "composite_PEEK": "docs\\inspection\\renders\\composite_PEEK_PRINT_over_preprinted_203dpi.png",
+  "composite_PEEK_visible_red_px": 0,
+  "composite_CarbonFiber": "docs\\inspection\\renders\\composite_CarbonFiber_PRINT_over_preprinted_203dpi.png",
+  "composite_CarbonFiber_visible_red_px": 0
+ }
+}

@@ -1,0 +1,554 @@
+"""IO Label Maker v2: label engine (no UI).
+
+Fills the variable fields of the 4x6 thermal label templates in assets/Thermal Labels.pdf and
+produces print-layer pages for the Zebra ZD421t (300 dpi, ZD4A043) plus COLOR pages for preview.
+DECISIONS.md section 2 is the spec; per-type numbers live in label_config.py.
+
+CLI example:
+    python labelgen.py --type cf --start FR-5001-1600 --serials 3 --per 2 --batch A4-07-01 --roll Engineering
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import math
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+import numpy as np
+import pymupdf as fitz
+from PIL import Image
+
+import label_config as cfg
+
+DYNAMIC_QR = False  # per-label QR content; see qr_payload() and DECISIONS.md 2.7
+DEFAULT_DPI = cfg.PRINTER_DPI  # 300; any whole dpi 100-600 can be passed to build()
+
+
+# ---------------------------------------------------------------- errors and resources
+class FieldError(ValueError):
+    """Bad input for one field. .field is the field key ("serial", "batch", ...), for the UI."""
+
+    def __init__(self, field_key, message):
+        super().__init__(message)
+        self.field = field_key
+
+
+def resource_path(rel):
+    """Path to a bundled file, working both from source and from a PyInstaller one-file .exe."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, rel)
+
+
+@lru_cache(maxsize=1)
+def _template():
+    return fitz.open(resource_path(cfg.TEMPLATE_PDF))
+
+
+@lru_cache(maxsize=1)
+def _font():
+    return fitz.Font(fontfile=resource_path(cfg.FONT_FILE))
+
+
+@lru_cache(maxsize=1)
+def _kerning():
+    with open(resource_path(cfg.KERNING_FILE), encoding="utf-8") as fh:
+        return json.load(fh)["pairs"]
+
+
+@lru_cache(maxsize=1)
+def _template_qr_matrix():
+    with open(resource_path(cfg.QR_MODULES_FILE), encoding="ascii") as fh:
+        return tuple(tuple(int(c) for c in line.strip()) for line in fh if line.strip())
+
+
+def label_type(key):
+    try:
+        return cfg.LABEL_TYPES[key]
+    except KeyError:
+        raise ValueError(f"Unknown label type {key!r}. Choose one of: {', '.join(cfg.LABEL_TYPES)}.") from None
+
+
+# ---------------------------------------------------------------- text layout and fit check
+def layout(text, size=cfg.FONT_SIZE_PT):
+    """Glyph positions for text in kit Montserrat Regular with metric kerning, tracking 0 (DECISIONS 2.3).
+
+    Returns ([(char, x_offset_pt), ...], width_pt). Used by both drawing and the fit check.
+    """
+    font, kern = _font(), _kerning()
+    x, out = 0.0, []
+    for i, ch in enumerate(text):
+        if i:
+            x += kern.get(text[i - 1] + ch, 0) * size / 1000
+        out.append((ch, x))
+        x += font.glyph_advance(ord(ch)) * size
+    return out, x
+
+
+def missing_glyphs(text):
+    font = _font()
+    return [ch for ch in dict.fromkeys(text) if not ch.isprintable() or not font.has_glyph(ord(ch))]
+
+
+@dataclass
+class FitResult:
+    fits: bool
+    width_pt: float
+    limit_pt: float
+    excess_pt: float
+    shorten_by: int  # N characters, 0 when it fits
+
+    @property
+    def message(self):
+        if self.fits:
+            return ""
+        return f"Too long to fit on the label. Shorten by about {self.shorten_by} characters."
+
+
+def fit_check(type_key, field_key, text):
+    """Does text fit its field at 9 pt? Block-only rule, never shrink (DECISIONS 2.2)."""
+    spec = label_type(type_key).field(field_key)
+    _, width = layout(text)
+    excess = width - spec.fit_limit
+    if excess <= 1e-6:
+        return FitResult(True, width, spec.fit_limit, 0.0, 0)
+    avg = width / len(text)
+    return FitResult(False, width, spec.fit_limit, excess, math.ceil(excess / avg))
+
+
+# ---------------------------------------------------------------- input parsing
+def _whole(value, name, lo, hi, field_key):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FieldError(field_key, f"{name} must be a whole number from {lo} to {hi}.")
+    if not lo <= value <= hi:
+        raise FieldError(field_key, f"{name} must be from {lo} to {hi}.")
+    return value
+
+
+def parse_serial(type_key, text):
+    """Parse a starting S/N. Returns (prefix, number, suffix or None). Raises FieldError."""
+    lt = label_type(type_key)
+    if not isinstance(text, str) or not text.strip():
+        raise FieldError("serial", "Enter a starting S/N.")
+    s = re.sub(r"\s+", "-", text.strip().upper())
+    s = re.sub(r"-+", "-", s)
+    if lt.serial_format == "simple":
+        m = re.fullmatch(r"(?:([A-Z]+)-?)?(\d{1,5})", s)
+        example = f"{lt.serial_prefix}-4095 or just 4095"
+        if not m:
+            raise FieldError("serial", f"That doesn't look like a {lt.name} S/N. Type it like {example}.")
+        prefix, number, suffix = m.group(1), m.group(2), None
+    else:
+        # Carbon Fiber: FR-NNNN-1600 where only NNNN changes (Adam, 18 Nov 2026). The operator types
+        # just the number ("5001"); "FR-5001", "FR-5001-1600" and "FR50011600" are also accepted, but
+        # a different suffix is refused.
+        fixed = lt.serial_suffix
+        m = re.fullmatch(r"(?:([A-Z]+)-?)?(\d{1,5})(?:-?(\d{4}))?", s)
+        if not m:
+            raise FieldError("serial", f"Type the four-digit number, for example 5001 "
+                                       f"(it prints as {lt.serial_prefix}-5001-{fixed}).")
+        prefix, number, typed = m.group(1), m.group(2), m.group(3)
+        if typed is not None and typed != fixed:
+            raise FieldError("serial", f"{lt.name} S/Ns always end in -{fixed}. Type just the four digits, "
+                                       f"for example 5001.")
+        suffix = fixed
+    if prefix is not None and prefix != lt.serial_prefix:
+        raise FieldError("serial", f"This S/N starts with {prefix}, but {lt.name} serials start with "
+                                   f"{lt.serial_prefix}.")
+    return lt.serial_prefix, int(number), suffix
+
+
+def format_serial(prefix, number, suffix=None):
+    core = f"{prefix}-{number:04d}"
+    return f"{core}-{suffix}" if suffix else core
+
+
+def serial_range(type_key, start, count):
+    """List of formatted serials and a list of warnings. Never wraps past 9999."""
+    prefix, number, suffix = parse_serial(type_key, start)
+    count = _whole(count, "Number of S/Ns", 1, cfg.MAX_SERIALS, "serial_count")
+    last = number + count - 1
+    if last > 99999:
+        raise FieldError("serial_count", "These S/Ns would go past 99999, which the label can't show. "
+                                         "Use a lower starting S/N or fewer S/Ns.")
+    warnings = []
+    if last > 9999:
+        first5 = max(number, 10000)
+        warnings.append(f"S/N passes 9999: {format_serial(prefix, first5, suffix)} and later print "
+                        f"with 5 digits.")
+    return [format_serial(prefix, n, suffix) for n in range(number, last + 1)], warnings
+
+
+def format_date(d):
+    return f"{d.month}/{d.day}/{d.year}"
+
+
+def clean_free_text(field_key, label, text):
+    if text is None or not str(text).strip():
+        raise FieldError(field_key, f"Enter the {label}.")
+    t = str(text).strip()
+    if len(t) > cfg.FREE_TEXT_MAX_CHARS:
+        raise FieldError(field_key, f"{label} can be at most {cfg.FREE_TEXT_MAX_CHARS} characters "
+                                    f"(this is {len(t)}).")
+    bad = missing_glyphs(t)
+    if bad:
+        names = ", ".join(repr(c) if c.isprintable() else f"U+{ord(c):04X}" for c in bad)
+        raise FieldError(field_key, f"The label font can't print {names}. Please remove or replace it.")
+    return t
+
+
+# ---------------------------------------------------------------- QR
+def qr_payload(type_key, fields):
+    """Hook for per-label QR content. Returns None (static template QR) while DYNAMIC_QR is False.
+
+    To enable: return a string built from fields (e.g. a URL with the S/N) and set DYNAMIC_QR = True.
+    """
+    return None
+
+
+def encode_qr(payload):
+    """Module matrix (tuple of rows, 1 = dark, no quiet zone) for payload, error correction M."""
+    import qrcode  # runtime dependency, pinned in requirements.txt
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=0)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    return tuple(tuple(int(v) for v in row) for row in qr.get_matrix())
+
+
+def qr_placement(modules, dpi):
+    """Whole-dot QR placement inside the template QR bbox (DECISIONS 2.7).
+
+    Returns (dots_per_module, left_dot, top_dot). Largest module size that keeps the code inside the
+    bbox, centred on the template centre, top-left snapped to a whole dot.
+    """
+    s = dpi / 72
+    x0, y0, x1, y1 = (v * s for v in cfg.QR_BBOX)
+    cx, cy = (v * s for v in cfg.QR_CENTRE)
+    n = int(min(x1 - x0, y1 - y0) // modules)
+    while n > 0:
+        side = n * modules
+        left, top = round(cx - side / 2), round(cy - side / 2)
+        left = min(max(left, math.ceil(x0 - 1e-6)), math.floor(x1 + 1e-6) - side)
+        top = min(max(top, math.ceil(y0 - 1e-6)), math.floor(y1 + 1e-6) - side)
+        if left >= x0 - 1e-6 and top >= y0 - 1e-6 and left + side <= x1 + 1e-6 and top + side <= y1 + 1e-6:
+            return n, left, top
+        n -= 1
+    raise ValueError("The QR code does not fit in its space on the label.")
+
+
+def _qr_for(type_key, values, dpi):
+    matrix = _template_qr_matrix()
+    if DYNAMIC_QR:
+        payload = qr_payload(type_key, values)
+        if payload is not None:
+            matrix = encode_qr(payload)
+    n, left, top = qr_placement(len(matrix), dpi)
+    if n < cfg.QR_MIN_DOTS_PER_MODULE:
+        raise ValueError(f"The QR content is too long: it needs {len(matrix)} x {len(matrix)} modules, which "
+                         f"leaves only {n} printer dots per module (minimum {cfg.QR_MIN_DOTS_PER_MODULE}). "
+                         f"Shorten the QR content.")
+    return matrix, n, left, top
+
+
+QR_EDGE_NUDGE_DOTS = 0.25  # see _draw_qr
+
+
+def _draw_qr(page, matrix, n, left, top, dpi, color):
+    """Dark modules as filled rects on whole printer dots.
+
+    Every edge is moved +0.25 dot. MuPDF's no-antialias fill sets a pixel when its centre is inside the
+    path; an edge exactly on a pixel boundary can land a hair short after pt rounding in the content
+    stream (5 decimals) and drop a whole column. With the nudge each module still covers exactly n x n
+    pixel centres. In the vector PDF the code moves 0.25 dot (0.06 pt at 300 dpi), which is invisible.
+    """
+    k = 72 / dpi
+    left, top = left + QR_EDGE_NUDGE_DOTS, top + QR_EDGE_NUDGE_DOTS
+    shape = page.new_shape()
+    for r, row in enumerate(matrix):
+        c = 0
+        while c < len(row):
+            if row[c]:
+                start = c
+                while c < len(row) and row[c]:
+                    c += 1
+                shape.draw_rect(fitz.Rect((left + start * n) * k, (top + r * n) * k,
+                                          (left + c * n) * k, (top + (r + 1) * n) * k))
+            else:
+                c += 1
+    shape.finish(color=None, fill=color, width=0)
+    shape.commit()
+
+
+# ---------------------------------------------------------------- page building
+def _words_outside(page, rects):
+    rr = [fitz.Rect(r) for r in rects]
+    return [tuple(w[:5]) for w in page.get_text("words") if not any(fitz.Rect(w[:4]).intersects(r) for r in rr)]
+
+
+def _fill_page(page, lt, values, qr, color):
+    """Replace every field and the QR on one page (print layer or COLOR). Asserts nothing else changed."""
+    frames = [f.frame for f in lt.fields]
+    n_draw = len(page.get_drawings())
+    words_before = _words_outside(page, frames + [cfg.QR_BBOX])
+
+    # 1. Fields: redact text inside each InDesign frame; never touch images or line art.
+    for f in lt.fields:
+        page.add_redact_annot(fitz.Rect(f.frame), fill=False, cross_out=False)
+    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+    assert len(page.get_drawings()) == n_draw, "field redaction removed vector art"
+    for f in lt.fields:
+        left = page.get_textbox(fitz.Rect(f.frame)).strip()
+        assert not left, f"placeholder text left in {f.key} frame: {left!r}"
+
+    # 2. QR: remove the template's QR rectangles (only paths entirely inside its bbox).
+    page.add_redact_annot(fitz.Rect(cfg.QR_BBOX) + (-0.5, -0.5, 0.5, 0.5), fill=False, cross_out=False)
+    page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE,
+                          graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+                          text=fitz.PDF_REDACT_TEXT_NONE)
+    removed = n_draw - len(page.get_drawings())
+    assert removed == cfg.QR_TEMPLATE_DRAWINGS, f"QR removal took {removed} drawings, expected " \
+                                                f"{cfg.QR_TEMPLATE_DRAWINGS}"
+    assert _words_outside(page, frames + [cfg.QR_BBOX]) == words_before, "text outside the fields changed"
+
+    # 3. New values, glyph by glyph with kerning, at the placeholder's baseline origin.
+    font = _font()
+    tw = fitz.TextWriter(page.rect)
+    for f in lt.fields:
+        glyphs, _ = layout(values[f.key])
+        ox, oy = f.origin
+        for ch, dx in glyphs:
+            if ch != " ":
+                tw.append((ox + dx, oy), ch, font=font, fontsize=cfg.FONT_SIZE_PT)
+    tw.write_text(page, color=color)
+
+    # 4. Snapped QR.
+    _draw_qr(page, *qr, color=color)
+
+
+def _copy_page_group(src_page, dst_page):
+    """insert_pdf drops the page's transparency /Group (CS DeviceCMYK). Without it MuPDF converts the
+    template's CMYK colours slightly differently (#131313 -> #121211). Copy it so renders match."""
+    kind, val = src_page.parent.xref_get_key(src_page.xref, "Group")
+    if kind == "null":
+        return
+    if kind == "xref":
+        val = src_page.parent.xref_object(int(val.split()[0]), compressed=True)
+    dst_page.parent.xref_set_key(dst_page.xref, "Group", val)
+
+
+@dataclass
+class LabelItem:
+    serial: str
+    copies: int
+    values: dict
+    index: int                                   # page number in the job's print and COLOR documents
+    _docs: tuple = field(default=(), repr=False)
+
+    # Page objects are fetched on demand: PyMuPDF invalidates Page references when a document grows.
+    @property
+    def print_page(self):
+        return self._docs[0][self.index]
+
+    @property
+    def color_page(self):
+        return self._docs[1][self.index]
+
+
+@dataclass
+class LabelJob:
+    label_type: str
+    dpi: int
+    items: list
+    warnings: list
+    qr_dots_per_module: int
+    _docs: tuple = field(default=(), repr=False)  # keeps the page-owning documents alive
+    kind: str = "labels"                          # "labels" or "alignment" (alignment_job)
+    params: dict = field(default_factory=dict, repr=False)  # build() arguments, for a rebuild at another dpi
+
+    @property
+    def total_labels(self):
+        return sum(i.copies for i in self.items)
+
+
+def validate(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch=None, roll_id=None):
+    """Check every input without rendering. Returns (serials, values_without_serial, warnings).
+
+    Raises FieldError (a ValueError) naming the field for the first problem found.
+    """
+    lt = label_type(type_key)
+    serials, warnings = serial_range(type_key, start, serial_count)
+    _whole(labels_per_serial, "Labels per S/N", 1, cfg.MAX_LABELS_PER_SERIAL, "labels_per_serial")
+    values = {}
+    if "date" in lt.field_keys:
+        if date is None:
+            date = _dt.date.today()
+        if not isinstance(date, _dt.date):
+            raise FieldError("date", "Pick a manufacture date.")
+        values["date"] = format_date(date)
+    if "batch" in lt.field_keys:
+        values["batch"] = clean_free_text("batch", "Batch", batch)
+    if "roll_id" in lt.field_keys:
+        values["roll_id"] = clean_free_text("roll_id", "Roll ID", roll_id)
+    # Fit check on every field, longest S/N included (block only, DECISIONS 2.2).
+    for key, text in list(values.items()) + [("serial", max(serials, key=lambda s: layout(s)[1]))]:
+        bad = missing_glyphs(text)
+        if bad:
+            raise FieldError(key, f"The label font can't print {', '.join(map(repr, bad))}.")
+        r = fit_check(type_key, key, text)
+        if not r.fits:
+            raise FieldError(key, r.message)
+    return serials, values, warnings
+
+
+def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch=None, roll_id=None,
+          dpi=DEFAULT_DPI):
+    """Build one print-layer page and one COLOR page per unique S/N. Copies are a quantity, not pages."""
+    lt = label_type(type_key)
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or not 100 <= dpi <= 600:
+        raise ValueError("dpi must be a whole number from 100 to 600.")
+    serials, values, warnings = validate(type_key, start, serial_count, labels_per_serial, date, batch, roll_id)
+    tpl = _template()
+    print_doc, color_doc = fitz.open(), fitz.open()
+    items, dots = [], None
+    for serial in serials:
+        v = dict(values, serial=serial)
+        qr = _qr_for(type_key, v, dpi)
+        dots = qr[1]
+        print_doc.insert_pdf(tpl, from_page=lt.print_page, to_page=lt.print_page)
+        color_doc.insert_pdf(tpl, from_page=lt.color_page, to_page=lt.color_page)
+        pp, cp = print_doc[-1], color_doc[-1]
+        _copy_page_group(tpl[lt.print_page], pp)
+        _copy_page_group(tpl[lt.color_page], cp)
+        _fill_page(pp, lt, v, qr + (dpi,), cfg.PRINT_RGB_COLOR)
+        _fill_page(cp, lt, v, qr + (dpi,), cfg.TEXT_CMYK_COLOR)
+        items.append(LabelItem(serial, labels_per_serial, v, pp.number, (print_doc, color_doc)))
+    params = dict(type_key=type_key, start=start, serial_count=serial_count, labels_per_serial=labels_per_serial,
+                  date=date, batch=batch, roll_id=roll_id)
+    return LabelJob(type_key, dpi, items, warnings, dots, (print_doc, color_doc), params=params)
+
+
+def rebuild(job, dpi):
+    """The same job built at another dpi (the QR is snapped per dpi, DECISIONS 5.9)."""
+    if job.kind == "alignment":
+        return alignment_job(job.label_type, dpi)
+    p = dict(job.params)
+    return build(p.pop("type_key"), dpi=dpi, **p)
+
+
+ALIGN_FRAME_INSET_PT = 72 / 25.4   # 1 mm inside the label edge
+ALIGN_LINE_PT = 0.5                # about 2 dots at 300 dpi
+ALIGN_CROSS_ARM_PT = 3 * 72 / 25.4  # 3 mm each way
+
+
+def alignment_job(type_key, dpi=DEFAULT_DPI):
+    """One label of the type with its sample (placeholder) values, plus a thin black frame 1 mm
+    inside the label edge and small crosshairs at each variable field's origin (left edge,
+    baseline), so the operator can see how the black layer sits on the pre-printed art."""
+    lt = label_type(type_key)
+    sample = {f.key: f.placeholder for f in lt.fields}
+    m, d, y = (int(x) for x in sample["date"].split("/")) if "date" in sample else (6, 18, 2026)
+    job = build(type_key, sample["serial"], 1, 1, date=_dt.date(y, m, d), batch=sample.get("batch"),
+                roll_id=sample.get("roll_id"), dpi=dpi)
+    w, h = cfg.PAGE_SIZE_PT
+    i = ALIGN_FRAME_INSET_PT
+    for page, color in ((job.items[0].print_page, cfg.PRINT_RGB_COLOR),
+                        (job.items[0].color_page, cfg.TEXT_CMYK_COLOR)):
+        shape = page.new_shape()
+        shape.draw_rect(fitz.Rect(i, i, w - i, h - i))
+        for f in lt.fields:
+            x, yb = f.origin
+            shape.draw_line((x - ALIGN_CROSS_ARM_PT, yb), (x + ALIGN_CROSS_ARM_PT, yb))
+            shape.draw_line((x, yb - ALIGN_CROSS_ARM_PT), (x, yb + ALIGN_CROSS_ARM_PT))
+        shape.finish(color=color, fill=None, width=ALIGN_LINE_PT)
+        shape.commit()
+    job.kind = "alignment"
+    return job
+
+
+# ---------------------------------------------------------------- output
+def default_filename(job, with_artwork=False):
+    lt = label_type(job.label_type)
+    first, last = job.items[0].serial, job.items[-1].serial
+    rng = first if first == last else f"{first}_to_{last}"
+    tag = "_artwork" if with_artwork else ""
+    return f"{lt.file_tag}_{rng}_x{job.items[0].copies}{tag}.pdf"
+
+
+def export_pdf(job, path, with_artwork=False):
+    """One page per physical label, grouped by S/N. Print layer by default, COLOR with with_artwork."""
+    out = fitz.open()
+    src = job._docs[1] if with_artwork else job._docs[0]
+    for item in job.items:
+        for _ in range(item.copies):
+            out.insert_pdf(src, from_page=item.index, to_page=item.index)
+            _copy_page_group(src[item.index], out[-1])
+    out.subset_fonts()
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    out.save(path, garbage=4, deflate=True)
+    out.close()
+    return path
+
+
+def print_render_rgb(page, dpi):
+    """Anti-aliasing-off RGB render, the step before thresholding. Restores the previous aa level."""
+    prev = fitz.TOOLS.show_aa_level()
+    fitz.TOOLS.set_aa_level(0)
+    try:
+        pix = page.get_pixmap(dpi=dpi, alpha=False, colorspace=fitz.csRGB)
+    finally:
+        fitz.TOOLS.set_aa_level(prev["graphics"])
+    return np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w, 3).copy()
+
+
+def print_bitmap(page, dpi=DEFAULT_DPI):
+    """1-bit image of what the Zebra prints: every non-white pixel becomes black (DECISIONS 2.4)."""
+    rgb = print_render_rgb(page, dpi)
+    white = (rgb == 255).all(axis=2)
+    return Image.fromarray(white)  # bool array -> mode "1", True = white
+
+
+def preview_image(page, dpi=DEFAULT_DPI):
+    """Smooth (anti-aliased) RGB preview of a page. dpi may be fractional (fit-to-window)."""
+    z = dpi / 72
+    pix = page.get_pixmap(matrix=fitz.Matrix(z, z), alpha=False, colorspace=fitz.csRGB)
+    return Image.frombytes("RGB", (pix.w, pix.h), pix.samples)
+
+
+# ---------------------------------------------------------------- CLI
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Generate IO thermal labels (print layer PDF).")
+    p.add_argument("--type", required=True, choices=sorted(cfg.LABEL_TYPES))
+    p.add_argument("--start", required=True, help="starting S/N, e.g. IS-4095 or FR-5001-1600")
+    p.add_argument("--serials", type=int, default=1, help=f"number of S/Ns (1-{cfg.MAX_SERIALS})")
+    p.add_argument("--per", type=int, default=1, help=f"labels per S/N (1-{cfg.MAX_LABELS_PER_SERIAL})")
+    p.add_argument("--date", help="manufacture date YYYY-MM-DD (Ink, PEEK); default today")
+    p.add_argument("--batch", help="Batch (Carbon Fiber)")
+    p.add_argument("--roll", help="Roll ID (Carbon Fiber)")
+    p.add_argument("--artwork", action="store_true", help="write the COLOR version instead of the print layer")
+    p.add_argument("--dpi", type=int, default=DEFAULT_DPI)
+    p.add_argument("--out", help="output PDF path (default: output/<generated name>)")
+    a = p.parse_args(argv)
+    try:
+        date = _dt.date.fromisoformat(a.date) if a.date else None
+    except ValueError:
+        p.error("--date must look like 2026-06-18")
+    try:
+        job = build(a.type, a.start, a.serials, a.per, date=date, batch=a.batch, roll_id=a.roll, dpi=a.dpi)
+    except ValueError as e:
+        field_key = getattr(e, "field", None)
+        print(f"Error{f' ({field_key})' if field_key else ''}: {e}", file=sys.stderr)
+        return 2
+    path = a.out or os.path.join("output", default_filename(job, a.artwork))
+    export_pdf(job, path, with_artwork=a.artwork)
+    for w in job.warnings:
+        print(f"Warning: {w}")
+    print(f"Wrote {job.total_labels} label(s), {len(job.items)} S/N(s): {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

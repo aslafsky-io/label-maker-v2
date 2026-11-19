@@ -1,0 +1,51 @@
+{
+  "fonts": [
+    {
+      "file": "Montserrat-Regular.ttf",
+      "family": "Montserrat",
+      "version": "8.000",
+      "weight": "400",
+      "sha256": "c3fb0280e4339f6c70cea42b8b432c6fb17fde130fbb12e9209c7cdfa79d976f",
+      "source": "io-architecture-drive/00-intake/source/Identity-and-Brand/Fonts/Montserrat-Regular.ttf",
+      "official_family_source": "https://github.com/JulietaUla/Montserrat",
+      "license": "SIL-OFL-1.1",
+      "scope": "Document/design use in this edition; production-machine deployment separate"
+    },
+    {
+      "file": "Montserrat-Medium.ttf",
+      "family": "Montserrat",
+      "version": "8.000",
+      "weight": "500",
+      "sha256": "264819b013d40e46a82f5063ae3ce44d3cb8aaced43d85897f4ced66496d5a85",
+      "source": "io-architecture-drive/00-intake/source/Identity-and-Brand/Fonts/Montserrat-Medium.ttf",
+      "official_family_source": "https://github.com/JulietaUla/Montserrat",
+      "license": "SIL-OFL-1.1",
+      "scope": "Document/design use in this edition; production-machine deployment separate"
+    },
+    {
+      "file": "Montserrat-Bold.ttf",
+      "family": "Montserrat",
+      "version": "8.000",
+      "weight": "700",
+      "sha256": "98b1486810c2eccfaa17d4610a83c12794c0798ef5e9eb41aea038794292a187",
+      "source": "io-architecture-drive/00-intake/source/Identity-and-Brand/Fonts/Montserrat-Bold.ttf",
+      "official_family_source": "https://github.com/JulietaUla/Montserrat",
+      "license": "SIL-OFL-1.1",
+      "scope": "Document/design use in this edition; production-machine deployment separate"
+    },
+    {
+      "file": "RobotoSlab-Variable.ttf",
+      "family": "Roboto Slab",
+      "version": "2.002",
+      "weight": "Variable; display use 700",
+      "sha256": "786ae192477447d33c6672c3055fba7cbfe45184c9a79e77a14f15716ca05b16",
+      "source": "io-architecture-drive/00-intake/review/IO-Identity-and-Design-Guide-v0.1/fonts/RobotoSlab[wght].ttf",
+      "official_family_source": "https://fonts.google.com/specimen/Roboto+Slab",
+      "official_binary_source": "https://raw.githubusercontent.com/google/fonts/main/apache/robotoslab/RobotoSlab%5Bwght%5D.ttf",
+      "license": "Apache-2.0",
+      "scope": "Approved open-source display fallback; not Roboto Sans"
+    }
+  ],
+  "approval": "Included document font assets and approved family roles; no production-machine installation or organization-wide version migration implied",
+  "proprietary_fonts": "Rockwell and Rockwell Nova are not included. Use only where already licensed for the intended use. Georgia is retired."
+}

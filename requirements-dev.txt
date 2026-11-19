@@ -1,0 +1,7 @@
+# Development and test dependencies (pinned to the versions in .venv, 18 Nov 2026).
+-r requirements.txt
+pytest==9.2.0
+opencv-python-headless==5.1.0.95
+fonttools==4.68.0
+pyinstaller==6.22.3     # builds the .exe (Prompt 5)
+pyinstaller-hooks-contrib==2026.10
