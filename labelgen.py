@@ -265,19 +265,29 @@ def encode_qr(payload):
     return tuple(tuple(int(v) for v in row) for row in qr.get_matrix())
 
 
-def qr_placement(modules, dpi):
-    """Whole-dot QR placement inside the template QR bbox (DECISIONS 2.7).
+def qr_placement(modules, dpi, area=None):
+    """Whole-dot QR placement (DECISIONS 2.7, 17).
 
-    Returns (dots_per_module, left_dot, top_dot). Largest module size that keeps the code inside the
-    bbox, centred on the template centre, top-left snapped to a whole dot.
+    Returns (dots_per_module, left_dot, top_dot): the largest module size that keeps the code inside
+    the area, top-left snapped to a whole dot. Default (the per-S/N QR): cfg.QR_AREA, the code flush
+    with its right edge (where the template QR's right edge was) and centred top to bottom. With
+    area=cfg.QR_BBOX (the template's own QR): centred on the template centre, as first built.
     """
     s = dpi / 72
-    x0, y0, x1, y1 = (v * s for v in cfg.QR_BBOX)
-    cx, cy = (v * s for v in cfg.QR_CENTRE)
+    area = cfg.QR_AREA if area is None else area
+    x0, y0, x1, y1 = (v * s for v in area)
+    if area == cfg.QR_BBOX:
+        cx, cy = (v * s for v in cfg.QR_CENTRE)
+        right_align = False
+    else:
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        right_align = True
     n = int(min(x1 - x0, y1 - y0) // modules)
     while n > 0:
         side = n * modules
         left, top = round(cx - side / 2), round(cy - side / 2)
+        if right_align:
+            left = math.floor(x1 + 1e-6) - side
         left = min(max(left, math.ceil(x0 - 1e-6)), math.floor(x1 + 1e-6) - side)
         top = min(max(top, math.ceil(y0 - 1e-6)), math.floor(y1 + 1e-6) - side)
         if left >= x0 - 1e-6 and top >= y0 - 1e-6 and left + side <= x1 + 1e-6 and top + side <= y1 + 1e-6:
@@ -287,12 +297,12 @@ def qr_placement(modules, dpi):
 
 
 def _qr_for(type_key, values, dpi):
-    matrix = _template_qr_matrix()
+    matrix, area = _template_qr_matrix(), cfg.QR_BBOX
     if DYNAMIC_QR:
         payload = qr_payload(type_key, values)
         if payload is not None:
-            matrix = encode_qr(payload)
-    n, left, top = qr_placement(len(matrix), dpi)
+            matrix, area = encode_qr(payload), cfg.QR_AREA
+    n, left, top = qr_placement(len(matrix), dpi, area)
     if n < qr_min_dots(dpi):
         raise ValueError(f"The QR content is too long: it needs {len(matrix)} x {len(matrix)} modules, which "
                          f"leaves only {n} printer dots per module at {dpi} dpi (minimum {qr_min_dots(dpi)}). "

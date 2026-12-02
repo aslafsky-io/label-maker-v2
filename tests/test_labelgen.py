@@ -38,7 +38,7 @@ def decode_qr(bitmap, dpi):
     """Decode the QR area of a 1-bit page image with OpenCV."""
     a = np.asarray(bitmap.convert("L"))
     s = dpi / 72
-    x0, y0, x1, y1 = (int(v * s) for v in cfg.QR_BBOX)
+    x0, y0, x1, y1 = (int(v * s) for v in cfg.QR_AREA)
     crop = a[y0 - 1:y1 + 2, x0 - 1:x1 + 2]  # the code only (nearby text can confuse the detector)
     crop = cv2.copyMakeBorder(crop, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
     crop = cv2.resize(crop, None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
@@ -91,13 +91,13 @@ def test_never_wraps_past_99999():
         lg.serial_range("ink", "IS-99999", 2)
 
 
-@pytest.mark.parametrize("count", [0, 101, 2.0, True, "3"])
+@pytest.mark.parametrize("count", [0, 11, 101, 2.0, True, "3"])
 def test_serial_count_limits(count):
     with pytest.raises(lg.FieldError):
         lg.serial_range("ink", "IS-4095", count)
 
 
-@pytest.mark.parametrize("per", [0, 11, 2.5, None])
+@pytest.mark.parametrize("per", [0, 7, 11, 2.5, None])
 def test_labels_per_serial_limits(per):
     with pytest.raises(lg.FieldError):
         lg.validate("ink", "IS-4095", 1, per, date=D)
@@ -270,7 +270,8 @@ def test_template_qr_decodes(dpi):
     assert decode_qr(lg.print_bitmap(template_page(3), dpi), dpi) == cfg.QR_URL
 
 
-@pytest.mark.parametrize("key,dpi,n", [("ink", 203, 2), ("ink", 300, 4), ("cf", 203, 2), ("cf", 300, 3)])
+@pytest.mark.parametrize("key,dpi,n", [("ink", 203, 3), ("ink", 300, 5), ("cf", 203, 2), ("cf", 300, 4),
+                                         ("peek", 300, 4)])
 def test_qr_snapped_modules(key, dpi, n):
     job = lg.build(key, **PLACEHOLDER_ARGS[key], dpi=dpi)
     assert job.dpi == dpi and job.qr_dots_per_module == n
@@ -280,7 +281,7 @@ def test_qr_snapped_modules(key, dpi, n):
     got_n, left, top = lg.qr_placement(N, dpi)
     assert got_n == n
     s = dpi / 72
-    x0, y0, x1, y1 = cfg.QR_BBOX
+    x0, y0, x1, y1 = cfg.QR_AREA
     assert left >= x0 * s and top >= y0 * s and left + N * n <= x1 * s and top + N * n <= y1 * s
     a = ~np.asarray(lg.print_bitmap(job.items[0].print_page, dpi))  # True = black
     code = a[top:top + N * n, left:left + N * n]
@@ -294,6 +295,24 @@ def test_qr_snapped_modules(key, dpi, n):
     assert decode_qr(lg.print_bitmap(job.items[0].print_page, dpi), dpi) == payload
     # COLOR page gets the same snapped code
     assert decode_qr(lg.print_bitmap(job.items[0].color_page, dpi), dpi) == payload
+    # DECISIONS 17: flush with the template QR's right edge, centred top to bottom
+    assert left + N * n == math.floor(x1 * s + 1e-6)
+    assert abs((top + N * n / 2) - (y0 + y1) / 2 * s) <= 1
+
+
+def test_qr_area_is_the_enlarged_box_and_clear():
+    # Adam, 2 Dec 2026: 2 mm larger at top and bottom, 4 mm on the left, right edge unchanged
+    mm = 72 / 25.4
+    bx0, by0, bx1, by1 = cfg.QR_BBOX
+    assert cfg.QR_AREA == pytest.approx((bx0 - 4 * mm, by0 - 2 * mm, bx1, by1 + 2 * mm))
+    area = fitz.Rect(cfg.QR_AREA)
+    old = fitz.Rect(cfg.QR_BBOX) + (-0.5, -0.5, 0.5, 0.5)
+    for variant, pages in (("color", range(6)), ("mono", range(3))):
+        for i in pages:
+            p = lg._template(variant)[i]
+            assert not [d for d in p.get_drawings() if d["rect"].intersects(area) and not old.contains(d["rect"])]
+            assert not [b for b in p.get_text("blocks") if fitz.Rect(b[:4]).intersects(area)]
+            assert not [r for im in p.get_images(full=True) for r in p.get_image_rects(im[0]) if r.intersects(area)]
 
 
 QR_EXPECTED = {
@@ -366,7 +385,7 @@ def test_static_qr_switch(monkeypatch):
 def test_redaction_safety(key, args):
     lt = cfg.LABEL_TYPES[key]
     job = lg.build(key, **args)
-    qr = fitz.Rect(cfg.QR_BBOX) + (-0.5, -0.5, 0.5, 0.5)
+    qr = fitz.Rect(cfg.QR_AREA) + (-0.5, -0.5, 0.5, 0.5)
     for page, tindex in ((job.items[0].print_page, lt.print_page), (job.items[0].color_page, lt.color_page)):
         tpl = template_page(tindex)
         keep = lambda p: sorted((d["type"], tuple(round(v, 2) for v in d["rect"]), d.get("width"))
@@ -404,7 +423,7 @@ def test_default_dpi_is_printer_dpi():
     # Zebra ZD4A043 = 300 dpi printhead (DECISIONS 5.9)
     assert cfg.PRINTER_DPI == 300 and lg.DEFAULT_DPI == 300
     job = lg.build("ink", "IS-4095", date=D)
-    assert job.dpi == 300 and job.qr_dots_per_module == 4  # JSON QR (DECISIONS 16): 45 modules
+    assert job.dpi == 300 and job.qr_dots_per_module == 5  # JSON QR, 45 modules in the 230-dot area (DECISIONS 17)
     assert lg.print_bitmap(job.items[0].print_page).size == (1200, 1800)
 
 
@@ -447,7 +466,7 @@ def test_mono_build(key):
         s = next(s for s in spans if s["text"].strip() == v)
         assert abs(s["origin"][0] - f.origin[0]) < 0.01 and abs(s["origin"][1] - f.origin[1]) < 0.01
     # every rule survives; the template QR is replaced by the snapped one
-    qr = fitz.Rect(cfg.QR_BBOX) + (-0.5, -0.5, 0.5, 0.5)
+    qr = fitz.Rect(cfg.QR_AREA) + (-0.5, -0.5, 0.5, 0.5)
     keep = lambda p: sorted((d["type"], tuple(round(v, 2) for v in d["rect"])) for d in p.get_drawings()
                             if not qr.contains(d["rect"]))
     assert keep(page) == keep(tpl)

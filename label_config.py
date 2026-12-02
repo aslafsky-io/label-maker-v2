@@ -23,8 +23,8 @@ FIT_LIMIT_PT = 110.88          # InDesign frame width, DECISIONS 2.2
 TEXT_CMYK_COLOR = (0, 0, 0, 1)  # K only = the template's #231f20 (DECISIONS 2.2, 2.4); COLOR page only
 PRINT_RGB_COLOR = (0, 0, 0)     # pure black on the print layer
 
-MAX_SERIALS = 100
-MAX_LABELS_PER_SERIAL = 10
+MAX_SERIALS = 10              # per GENERATE (Adam, 2 Dec 2026; was 100), DECISIONS 18
+MAX_LABELS_PER_SERIAL = 6     # copies of each S/N (Adam, 2 Dec 2026; was 10)
 FREE_TEXT_MAX_CHARS = 40       # outer cap for Roll ID; the width check is the real test
 BATCH_PARTS = 3                # Batch = three pairs of letters/digits, "A4-07-01" (Adam, 2 Dec 2026)
 BATCH_PART_LEN = 2
@@ -38,6 +38,12 @@ QR_URL = "https://impossible-objects.com/"  # what the template's own QR holds (
 # smallest module the engine will print, by physical size so it means the same at 300 and 203 dpi:
 # 3 dots at 300 dpi (0.254 mm) and 2 dots at 203 dpi (0.250 mm) pass, 2 dots at 300 dpi do not.
 QR_MIN_MODULE_MM = 0.25
+# Where the per-S/N QR may go (Adam, 2 Dec 2026; DECISIONS 17): the template QR's box made 2 mm larger
+# at the top and bottom and 4 mm larger on the left; the right edge stays where it was (7.10 mm from
+# the label edge), and the code is drawn flush with it, centred top to bottom. 55.28 pt (230 dots at
+# 300 dpi) square; checked clear of everything on all nine template pages.
+_MM = 72 / 25.4
+QR_AREA = (QR_BBOX[0] - 4 * _MM, QR_BBOX[1] - 2 * _MM, QR_BBOX[2], QR_BBOX[3] + 2 * _MM)
 
 
 @dataclass(frozen=True)

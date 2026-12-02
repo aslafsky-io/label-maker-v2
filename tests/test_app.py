@@ -267,7 +267,7 @@ def test_build_runs_off_the_tk_thread(a):
     a._apply_type("ink")
     a._placeholder_clear()
     a.serial_var.set("IS-1000")
-    a.count_var.set("100")
+    a.count_var.set(str(appmod.cfg.MAX_SERIALS))  # the most one GENERATE makes (10)
     a.per_var.set("1")
     pump(a)
     a.generate()
@@ -279,7 +279,7 @@ def test_build_runs_off_the_tk_thread(a):
         ticks += 1
         time.sleep(0.01)
     wait_job(a)
-    assert len(a.job.items) == 100 and ticks > 5
+    assert len(a.job.items) == 10 and ticks > 5
 
 
 def test_print_layer_preview_uses_print_bitmap(a, monkeypatch):
@@ -454,7 +454,7 @@ def test_alignment_test_prints_through_confirm(a, monkeypatch):
 
 
 def test_save_pdf_runs_off_the_tk_thread(a, monkeypatch, tmp_path):
-    ready_job(a, count="20", per="10")
+    ready_job(a, count="10", per="6")  # the largest job since DECISIONS 18
     path = str(tmp_path / "labels.pdf")
     monkeypatch.setattr(appmod.filedialog, "asksaveasfilename", lambda **kw: path)
     a.save_pdf()
@@ -462,7 +462,7 @@ def test_save_pdf_runs_off_the_tk_thread(a, monkeypatch, tmp_path):
     wait_idle(a)
     assert os.path.isfile(path) and a.saved_path == path
     import pymupdf as fitz
-    assert fitz.open(path).page_count == 200
+    assert fitz.open(path).page_count == 60
 
 
 def test_printer_setup_saves_and_validates_offsets(a, monkeypatch):
@@ -551,6 +551,16 @@ def test_template_buttons(a, monkeypatch):
 
 
 # ---------------------------------------------------------------- field memory (DECISIONS 12)
+def test_new_count_limits():
+    # Adam, 2 Dec 2026: at most 10 S/Ns and 6 labels per S/N (DECISIONS 18)
+    assert appmod.cfg.MAX_SERIALS == 10 and appmod.cfg.MAX_LABELS_PER_SERIAL == 6
+    assert appmod.App._ok_int("10", 10) and not appmod.App._ok_int("11", 10)
+    # remembered counts above the new limits (saved before the change) are dropped: they start at 1
+    clean = appmod.Settings._clean_fields({"ink": {"start": "IS-1", "count": "50", "per": "8"},
+                                           "peek": {"count": "10", "per": "6"}})
+    assert clean["ink"] == {"start": "IS-1"} and clean["peek"] == {"count": "10", "per": "6"}
+
+
 def test_old_settings_single_roll_id_loads():
     # settings.json from before DECISIONS 16 had one "roll" string; it becomes the first Roll ID row
     clean = appmod.Settings._clean_fields({"cf": {"start": "5001", "batch": "A4-07-01", "roll": "Engineering"}})

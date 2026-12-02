@@ -172,8 +172,10 @@ class Settings:
                 rolls = [r for r in rolls[:cfg.MAX_SERIALS] if isinstance(r, str) and len(r) <= cfg.FREE_TEXT_MAX_CHARS]
                 if rolls:
                     clean["rolls"] = rolls
-            for k in ("count", "per"):
-                if k in clean and not (clean[k].isascii() and clean[k].isdigit()):
+            # counts must be whole numbers within today's limits (lowered on 2 Dec 2026, DECISIONS 18):
+            # a remembered 50 S/Ns from before starts at 1 instead of an error
+            for k, hi in (("count", cfg.MAX_SERIALS), ("per", cfg.MAX_LABELS_PER_SERIAL)):
+                if k in clean and not (clean[k].isascii() and clean[k].isdigit() and 1 <= int(clean[k]) <= hi):
                     del clean[k]
             out[key] = clean
         return out

@@ -114,8 +114,8 @@ def test_alignment_job_has_frame_and_crosshairs():
 def test_rebuild_at_other_dpi():
     job = lg.build("ink", "IS-4095", 2, 3, date=D, dpi=300)
     r = lg.rebuild(job, 203)
-    assert r.dpi == 203 and r.qr_dots_per_module == 2  # JSON QR, 45 modules: 0.25 mm at both dpi
-    assert job.qr_dots_per_module == 4
+    assert r.dpi == 203 and r.qr_dots_per_module == 3  # JSON QR, 45 modules in the enlarged area (DECISIONS 17)
+    assert job.qr_dots_per_module == 5
     assert [(i.serial, i.copies) for i in r.items] == [(i.serial, i.copies) for i in job.items]
 
 

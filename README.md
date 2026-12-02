@@ -7,7 +7,7 @@ Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; tha
 ## What it does
 
 - Choose the **print template**: **COLOR** (pre-printed color roll; the Zebra prints only the black layer) or **MONOCHROME** (plain white labels; the Zebra prints the whole label in black).
-- Choose the label type, the starting S/N, the number of S/Ns (1 to 100) and labels per S/N (1 to 10); pick the manufacture date from a calendar (Ink, PEEK) or (Carbon Fiber) type the Batch in three two-character boxes and one Roll ID per S/N.
+- Choose the label type, the starting S/N, the number of S/Ns (1 to 10) and labels per S/N (1 to 6); pick the manufacture date from a calendar (Ink, PEEK) or (Carbon Fiber) type the Batch in three two-character boxes and one Roll ID per S/N.
 - Checks everything as you type (S/N format, the 9999 rollover, whether text fits on the label) and shows each problem in words under its field.
 - **GENERATE** builds the labels; the preview shows each S/N in colour or as the exact dots the Zebra will print.
 - **SAVE PDF** (print layer, or with artwork for viewing), **OPEN PDF**, **PRINT** (ZPL straight to the Zebra, or through a Windows driver), **PRINTER SETUP** (printer, resolution, position offset, alignment test).
@@ -69,7 +69,7 @@ Each S/N gets its own QR holding the label's main information as compact JSON, k
 
 `{"Product Name":"CBAM Carbon Fiber","S/N":"FR-5001-1600","Batch":"A4-07-01","Roll ID":"Engineering","Grammage":"17 g/m2","Dimensions":"0.513 W x 1600 L (m)","Type":"Non-Woven Veil"}`
 
-Ink and PEEK hold Product Name, S/N, Manufacture Date, Product ID and Ink Volume / Net. Weight. Nothing from "Details" down is included. What goes in is listed per label type in `label_config.py` (`qr_info`); the fixed values must match the template (a test checks). The code is drawn on whole printer dots inside the template QR's area, at least 0.25 mm per module. Setting `DYNAMIC_QR = False` in `labelgen.py` prints the template's website QR instead. See DECISIONS 16.
+Ink and PEEK hold Product Name, S/N, Manufacture Date, Product ID and Ink Volume / Net. Weight. Nothing from "Details" down is included. What goes in is listed per label type in `label_config.py` (`qr_info`); the fixed values must match the template (a test checks). The code is drawn on whole printer dots in an area 2 mm taller at the top and bottom and 4 mm wider on the left than the template's QR (right edge unchanged), at least 0.25 mm per module: 4 dots (0.34 mm) for Carbon Fiber and PEEK, 5 for Ink, at 300 dpi. Setting `DYNAMIC_QR = False` in `labelgen.py` prints the template's website QR instead. See DECISIONS 16.
 
 ## Project layout
 
