@@ -25,14 +25,19 @@ PRINT_RGB_COLOR = (0, 0, 0)     # pure black on the print layer
 
 MAX_SERIALS = 100
 MAX_LABELS_PER_SERIAL = 10
-FREE_TEXT_MAX_CHARS = 40       # outer cap for Batch / Roll ID; the width check is the real test
+FREE_TEXT_MAX_CHARS = 40       # outer cap for Roll ID; the width check is the real test
+BATCH_PARTS = 3                # Batch = three pairs of letters/digits, "A4-07-01" (Adam, 2 Dec 2026)
+BATCH_PART_LEN = 2
 
 # Template QR, identical on all six pages (DECISIONS 2.7)
 QR_BBOX = (223.929, 332.110, 267.866, 376.065)
 QR_CENTRE = (245.897, 354.087)
 QR_TEMPLATE_DRAWINGS = 246     # filled rectangles that make up the template QR
-QR_URL = "https://impossible-objects.com/"
-QR_MIN_DOTS_PER_MODULE = 3     # dynamic QR: refuse anything smaller
+QR_URL = "https://impossible-objects.com/"  # what the template's own QR holds (no longer printed)
+# Per-S/N QR (Adam, 2 Dec 2026; DECISIONS 16): a JSON object of the label's main information. The
+# smallest module the engine will print, by physical size so it means the same at 300 and 203 dpi:
+# 3 dots at 300 dpi (0.254 mm) and 2 dots at 203 dpi (0.250 mm) pass, 2 dots at 300 dpi do not.
+QR_MIN_MODULE_MM = 0.25
 
 
 @dataclass(frozen=True)
@@ -57,6 +62,10 @@ class LabelType:
     serial_suffix: str = ""     # fixed suffix: the operator types only the number (DECISIONS 10)
     mono_page: int = -1         # page index in MONO_TEMPLATE_PDF (DECISIONS 11)
     fields: tuple = field(default_factory=tuple)
+    # QR content (DECISIONS 16), in label order: (JSON key, field key or None, fixed value). A field
+    # key takes that S/N's value; None takes the fixed text printed on the template. Everything under
+    # "Details" stays off the QR. Keys are the label's own headings.
+    qr_info: tuple = field(default_factory=tuple)
 
     def field(self, key):
         for f in self.fields:
@@ -83,14 +92,20 @@ LABEL_TYPES = {
         fields=(
             FieldSpec("serial", "S/N", "IS-4095", (148.50, _TOP_BASELINE), _RIGHT_TOP),
             FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
-        )),
+        ),
+        qr_info=(("Product Name", None, "CBAM INK"), ("S/N", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "IO-001-039C"),
+                 ("Ink Volume", None, "8 L"))),
     "peek": LabelType(
         key="peek", name="PEEK", file_tag="PEEK", color_page=4, print_page=5, mono_page=2,
         serial_prefix="PM", serial_format="simple",
         fields=(
             FieldSpec("serial", "S/N", "PM-5087", (148.50, _TOP_BASELINE), _RIGHT_TOP),
             FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
-        )),
+        ),
+        qr_info=(("Product Name", None, "CBAM PEEK"), ("S/N", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "IO-017-0002B"),
+                 ("Net. Weight", None, "23 KG"))),
     "cf": LabelType(
         key="cf", name="Carbon Fiber", file_tag="CarbonFiber", color_page=0, print_page=1, mono_page=0,
         serial_prefix="FR", serial_format="cf", serial_suffix="1600",  # FR-NNNN-1600, Adam 18 Nov 2026
@@ -98,5 +113,8 @@ LABEL_TYPES = {
             FieldSpec("serial", "S/N", "FR-5001-1600", (18.00, _TOP_BASELINE), _LEFT_TOP),
             FieldSpec("batch", "Batch", "A4-07-01", (148.50, _TOP_BASELINE), _RIGHT_TOP),
             FieldSpec("roll_id", "Roll ID", "Engineering", (18.00, _BOTTOM_BASELINE), _LEFT_BOTTOM),
-        )),
+        ),
+        qr_info=(("Product Name", None, "CBAM Carbon Fiber"), ("S/N", "serial", None), ("Batch", "batch", None),
+                 ("Roll ID", "roll_id", None), ("Grammage", None, "17 g/m2"),
+                 ("Dimensions", None, "0.513 W x 1600 L (m)"), ("Type", None, "Non-Woven Veil"))),
 }

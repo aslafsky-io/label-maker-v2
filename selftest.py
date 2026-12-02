@@ -30,7 +30,7 @@ FAKE_ZEBRA = "ZDesigner ZD421-300dpi ZPL (self-test, not a real printer)"
 VALUES = {
     "ink": dict(start="IS-4095", count="2", per="2"),
     "peek": dict(start="PM-9999", count="2", per="1"),
-    "cf": dict(start="5001", count="2", per="3", batch="A4-07-01", roll="Engineering Trial Roll 07"),
+    "cf": dict(start="5001", count="2", per="3", batch="A4-07-01", rolls=["Engineering Trial Roll 07", "R-5002"]),
 }
 
 
@@ -97,8 +97,8 @@ def fill(a, key):
     a.count_var.set(v["count"])
     a.per_var.set(v["per"])
     if key == "cf":
-        a.batch_var.set(v["batch"])
-        a.roll_var.set(v["roll"])
+        a.set_batch(v["batch"])
+        a.set_roll_ids(v["rolls"])
     else:
         a._set_date(dt.date(2026, 11, 18))
     pump(a, 0.3)
@@ -298,7 +298,7 @@ def _phase2(a, out, report):
         data=s.data, mode=a.mode, type=a.type_key)
     # field memory (DECISIONS 12): Carbon Fiber's last entries come back; the date is today
     c["fields_persist"] = dict(
-        ok=(a.serial_text(), a.count_var.get(), a.per_var.get(), a.batch_var.get(), a.roll_var.get())
-        == ("5001", "2", "3", "A4-07-01", "Engineering Trial Roll 07") and a.date == dt.date.today(),
+        ok=(a.serial_text(), a.count_var.get(), a.per_var.get(), a.batch_text(), a.roll_ids())
+        == ("5001", "2", "3", "A4-07-01", ["Engineering Trial Roll 07", "R-5002"]) and a.date == dt.date.today(),
         fields=s["fields"], date=a.date_var.get())
     grab(a, os.path.join(out, "exe_restart_dark_cf.png"), frame=True)

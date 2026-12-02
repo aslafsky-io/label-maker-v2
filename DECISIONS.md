@@ -2,7 +2,7 @@
 
 Running record of every measurement, rule, edge case, assumption and deviation. It must always match the code. Coordinates are PDF points (1 pt = 1/72 in), origin top-left, y down (PyMuPDF convention), on a 288 x 432 pt page. **The printer is 300 dpi** (Zebra ZD421t, part ZD4A043-301E00EZ, section 5.9): 1 pt = 4.167 dots, 1 mm = 11.81 dots, the 4 x 6 label is 1200 x 1800 dots. Prompt 1 measurements were made assuming 203 dpi (1 pt = 2.819 dots, 1 mm = 7.99 dots); where both matter, both are given.
 
-Last updated: 18 Nov 2026 (Prompt 1 set up and inspect, with Adam's changes; Prompt 2 label engine, section 5; Prompt 3 desktop window, section 6; Prompt 4 Zebra printing, section 7; Prompt 5 cosmetic fixes and the .exe, sections 8 and 9; monochrome template, section 11; quick reference, section 0).
+Last updated: 18 Nov 2026 (Prompt 1 set up and inspect, with Adam's changes; Prompt 2 label engine, section 5; Prompt 3 desktop window, section 6; Prompt 4 Zebra printing, section 7; Prompt 5 cosmetic fixes and the .exe, sections 8 and 9; monochrome template, section 11; per-S/N JSON QR, Batch boxes and Roll ID per S/N, section 16 (2 Dec 2026); quick reference, section 0).
 
 ---
 
@@ -19,11 +19,11 @@ The app as finished in Prompt 5. Details and reasons are in the numbered section
 | Fit limit | 110.88 pt for every field; block, never shrink: "Too long to fit on the label. Shorten by about N characters." | 2.2, 5.3 |
 | S/N formats | Ink IS-NNNN, PEEK PM-NNNN (number increments); Carbon Fiber **FR-NNNN-1600**: the operator types only NNNN, "FR-" and "-1600" are fixed and shown beside the box. Past 9999: 5 digits plus a warning; past 99999: refused | 5.2, 10 |
 | Date | Picked from a calendar, default today, printed M/D/YYYY with no leading zeros (Ink, PEEK only) | 5.2, 6.6 |
-| Limits | 1–100 S/Ns; 1–10 labels per S/N; Batch / Roll ID required, at most 40 characters, every character must exist in the font, and it must fit; dpi 100–600 (default 300); offsets −100 to +100 dots | 5.2, 7.3 |
+| Limits | 1–100 S/Ns; 1–10 labels per S/N; Batch required, exactly three pairs of letters/digits in capitals (A4-07-01); one Roll ID per S/N, each required, at most 40 characters, every character must exist in the font, and it must fit; dpi 100–600 (default 300); offsets −100 to +100 dots | 5.2, 7.3 |
 | Page order | Grouped by S/N: S1 x copies, S2 x copies, ... in PDFs; in ZPL one format per S/N with `^PQ` copies | 5.5, 7.2 |
 | Pre-printed (on the roll, never printed) | Yellow title rule, IO logo, two GHS diamonds | 2.5 |
 | Black box (PEEK, Carbon Fiber print layer) | 14.700, 336.100, 83.400, 371.800 pt; at least 1.40 mm (16.6 dots at 300 dpi) past the red art on every side | 2.6 |
-| QR | Template grid 29 x 29 (https://impossible-objects.com/), redrawn on whole dots: 6 dots/module at 300 dpi (174 dots = 41.76 pt, top-left dot 938, 1388), 4 at 203; dynamic QR hook off | 2.7, 5.4, 5.6 |
+| QR | **One per S/N, compact JSON of the label's main information** keyed by the label's headings (Carbon Fiber: Product Name, S/N, Batch, Roll ID, Grammage, Dimensions, Type; Ink/PEEK: Product Name, S/N, Manufacture Date, Product ID, Ink Volume / Net. Weight), error correction M, on whole dots inside the template QR's area, at least 0.25 mm per module: Carbon Fiber (53–57 modules) and PEEK (49) 3 dots at 300 dpi, Ink (45) 4 dots; 2 dots at 203 dpi. `DYNAMIC_QR = False` brings back the template's 29 x 29 website QR (6 dots/module at 300 dpi) | 2.7, 5.4, 16 |
 | Print conversion | `labelgen.print_bitmap()`: anti-aliasing off, then black where luminance < 128 (every template near-black prints solid; the monochrome logo bitmap keeps its weight); the only renderer for preview, ZPL and driver printing | 5.5, 11.3 |
 | ZPL | `^XA^PW1200^LL1800^FO0,0^GFA,…:Z64:…:CRC^FS^PQn^XZ` per S/N, one RAW job; Z64 = zlib + base64 + CRC-16/XMODEM; uncompressed hex selectable; no configuration commands | 7.2 |
 | Offset / orientation | Bitmap shifted inside the label canvas; +X right, +Y down as read; optional Turn print 180° | 7.3 |
@@ -31,7 +31,7 @@ The app as finished in Prompt 5. Details and reasons are in the numbered section
 | Runtime dependencies (`requirements.txt`) | Python 3.11.9; pymupdf 2.1, numpy 2.4.6, pillow 13.0.0, qrcode 8.2, tkcalendar 1.6.1, babel 2.18.0, pywin32 312 | 9.4 |
 | Development dependencies (`requirements-dev.txt`) | + pytest 9.2.0, opencv-python-headless 5.1.0.95, fonttools 4.68.0, pyinstaller 6.22.3, pyinstaller-hooks-contrib 2026.10 | 9.4 |
 | Print templates | **Color** (default): `assets\Thermal Labels.pdf`, pre-printed color roll, the Zebra prints the PRINT LAYER page. **Monochrome**: `assets\monochrome-labels.pdf` (pages CF 0, Ink 1, PEEK 2), plain white labels, the Zebra prints the whole page. Chosen with the PRINT TEMPLATE buttons, remembered | 11 |
-| Tests | 135 (74 engine, 26 window, 35 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10, 11, 12, 13 |
+| Tests | 165 (100 engine, 30 window, 35 printing), all pass: `.venv\Scripts\python -m pytest -q` | 5, 6, 7, 10, 11, 12, 13, 16 |
 | The .exe | `dist\IO Label Maker.exe`, **47.2 MB** (with the monochrome templates, sections 11 and 13), built by `build.bat` from `label_maker.spec`; icon `assets\io-label-maker.ico` | 9 |
 
 
@@ -354,7 +354,7 @@ Label types (key / name / pages COLOR, PRINT): `ink` / Ink / 2, 3; `peek` / PEEK
 | Number of S/Ns | Whole number 1–100 (`MAX_SERIALS`); bool, float, string rejected |
 | Labels per S/N | Whole number 1–10 |
 | Manufacture date (Ink, PEEK) | A `datetime.date`; `None` means today. Printed `f"{d.month}/{d.day}/{d.year}"`, e.g. 1/5/2026, 11/18/2026 |
-| Batch, Roll ID (Carbon Fiber) | Required, stripped, at most 40 characters. Any character the font lacks (or a non-printable one) is rejected by name: "The label font can't print '✓'. Please remove or replace it." |
+| Batch, Roll ID (Carbon Fiber) | *Changed in section 16: Batch is three pairs of letters/digits; Roll ID is one per S/N.* Required, stripped, at most 40 characters. Any character the font lacks (or a non-printable one) is rejected by name: "The label font can't print '✓'. Please remove or replace it." |
 | dpi | Whole number 100–600, default 300 (`label_config.PRINTER_DPI`) |
 
 Errors are `FieldError(ValueError)` with plain-language messages and a `.field` attribute (`serial`, `serial_count`, `labels_per_serial`, `date`, `batch`, `roll_id`) so the UI can show the message under the right field. `validate()` checks everything without rendering, for the UI.
@@ -397,7 +397,7 @@ For each unique S/N, the template's PRINT LAYER page and COLOR page are copied i
 
 ### 5.6 QR hook (off)
 
-- `DYNAMIC_QR = False` and `qr_payload(type, fields)` returns `None`, so every label prints the template's QR (decodes to `https://impossible-objects.com/`).
+- *Superseded by section 16 (2 Dec 2026): `DYNAMIC_QR` is now True and every S/N gets a JSON QR.* As first built: `DYNAMIC_QR = False` and `qr_payload(type, fields)` returned `None`, so every label printed the template's QR (decodes to `https://impossible-objects.com/`).
 - **To enable:** make `qr_payload` return the string to encode (it receives the field values including `serial`), and set `DYNAMIC_QR = True`. The payload is encoded with `qrcode` 8.2, error correction M, no quiet zone (the label's white space is the quiet zone), and drawn with the same whole-dot placement inside the template QR bbox on both pages. If the code would get fewer than 3 dots per module (`QR_MIN_DOTS_PER_MODULE`), build raises "The QR content is too long …". If `qr_payload` returns `None` while enabled, the static template QR is used.
 - Tested with a per-S/N URL (decodes correctly on each label) and with a 600-character payload (rejected).
 
@@ -525,7 +525,7 @@ At UI 1.0: first size 1180 x 720, minimum 960 x 540 (1200 x 675 at 125 %, which 
 - **Errors are words:** a Magenta strip with white text under the field (`FieldError.TLabel`), never colour alone. Empty message lines take no space.
 - **S/N placeholder:** muted "e.g. IS-4095" / "e.g. PM-5087" / "e.g. 5001" (Carbon Fiber, with "FR-" and "-1600" fixed beside the box, section 10), changing with the type, cleared on focus.
 - **Spinboxes:** validatecommand allows only digits within 1–100 (S/Ns) and 1–10 (labels per S/N), empty while typing; empty on focus-out reverts to 1.
-- **Batch, Roll ID:** 40-character cap enforced in the widget (validatecommand); too wide → "Too long to fit on the label. Shorten by about N characters."
+- **Batch, Roll ID:** *(since section 16: Batch is three boxes, Roll ID one row per S/N)* 40-character cap enforced in the widget (validatecommand); too wide → "Too long to fit on the label. Shorten by about N characters."
 - **Summary:** "3 S/Ns x 2 labels = 6 labels" (singular "1 S/N", "1 label").
 - **Manufacture date:** read-only field showing M/D/YYYY, default today. Click it, PICK DATE, or Enter / Space on it opens a tkcalendar `Calendar` in a borderless popup under the field (above it if there is no room), styled from the roles, with a title, a ✕ close button and the hint "Arrows move, Enter picks, Esc cancels". Keys: arrows ±1 / ±7 days, Page Up / Page Down month, Home today, Enter or Space picks, Esc cancels, click picks. It grabs the keyboard, is destroyed on close and hands focus back to the date field. TODAY (quiet button) beside the field resets it.
 - **Generate:** Enter anywhere in the form generates when valid (Enter on a focused button presses that button instead). `labelgen.build()` runs on a worker thread with `dpi = settings printer_dpi` (default `label_config.PRINTER_DPI` = 300); the window shows GENERATING..., a Teal busy bar and disables the form; the result comes back through a `queue.Queue` polled with `after`. Widgets are touched only on the Tk thread. A `threading.Lock` keeps PyMuPDF on one thread at a time (validation and preview renders skip and retry while a build holds it). 100 S/Ns build without freezing the window (test).
@@ -824,3 +824,63 @@ The project now lives in the git repository `label-maker-v2\label-maker-v2\` (Ad
 
 - **PICK DATE matches the date box:** the date box and PICK DATE share the row in two equal columns with an 8 px gap column between them (so the gap doesn't come out of either), and the button uses `Inline.Secondary.TButton` (low vertical padding) stretched to the field's height. Measured: 144 x 30 and 145 x 30 px at 100 %, 214 x 43 and 215 x 43 px at 150 %. TODAY stays a quiet button at the end of the row.
 - **Combobox right border:** after the arrow was moved inside the field (8.1), comboboxes showed no right border line while not focused (most visible on APPEARANCE). Cause: clam's `Combobox.field` element leaves out its right border because the stock arrow button normally draws it. `TCombobox` now uses clam's `Entry.field` as its frame (all four sides), with the plain arrow inside `Combobox.padding`. Checked: all four sides drawn at rest, focused and disabled, both appearances, for APPEARANCE and LABEL TYPE (the PRINTER SETUP printer list uses the same style).
+
+---
+
+## 16. Per-S/N JSON QR, Batch boxes, a Roll ID per S/N (Adam, 2 Dec 2026)
+
+### 16.1 Decisions (Adam)
+
+- **QR per S/N, holding the label's main information as JSON.** Carbon Fiber example given: Product Name (the label heading), S/N, Batch, Roll ID, Grammage, Dimensions, Type. "Any information below Details should not be on the QR code."
+- **Ink and PEEK too** (asked; Adam chose "same idea"): Product Name, S/N, Manufacture Date, Product ID, Ink Volume (Ink) / Net. Weight (PEEK).
+- **JSON keys are the label's own headings** (asked; Adam chose headings over snake_case): `"Roll ID"`, `"Net. Weight"`, and so on.
+- **Carbon Fiber: one Roll ID box per S/N**, following NUMBER OF S/Ns.
+- **Batch: three boxes of two characters**, "xx"-"xx"-"xx", always in capitals, the cursor moving to the next box after two characters.
+
+### 16.2 QR content
+
+- `label_config.LabelType.qr_info`: per type, in label reading order, `(JSON key, field key or None, fixed value)`. A field key takes that S/N's value; `None` takes the fixed text printed on the template:
+
+| Type | QR content (in order) |
+| --- | --- |
+| Carbon Fiber | Product Name "CBAM Carbon Fiber", S/N, Batch, Roll ID, Grammage "17 g/m2", Dimensions "0.513 W x 1600 L (m)", Type "Non-Woven Veil" |
+| Ink | Product Name "CBAM INK", S/N, Manufacture Date, Product ID "IO-001-039C", Ink Volume "8 L" |
+| PEEK | Product Name "CBAM PEEK", S/N, Manufacture Date, Product ID "IO-017-0002B", Net. Weight "23 KG" |
+
+- The fixed values are the template's text as extracted (Grammage is "17 g/m2": the template sets the 2 as a superscript, and its text is the plain digit). The product name is the heading exactly as printed, so Ink is "CBAM INK" in capitals. `test_qr_fixed_values_are_the_labels_own` checks every fixed value and heading is on both templates, above "Details".
+- `labelgen.qr_data()` builds the dict, `qr_payload()` the text: `json.dumps(..., separators=(",", ":"), ensure_ascii=True)`, so compact and ASCII only (an accented Roll ID character becomes a `\u` escape that every scanner decodes the same way). Example: `{"Product Name":"CBAM Carbon Fiber","S/N":"FR-5001-1600","Batch":"A4-07-01","Roll ID":"Engineering","Grammage":"17 g/m2","Dimensions":"0.513 W x 1600 L (m)","Type":"Non-Woven Veil"}` (181 bytes).
+- `DYNAMIC_QR = True`. Encoding unchanged from 5.6: `qrcode` 8.2, error correction M, drawn on whole printer dots inside the template QR's bbox (2.7), centred, with the 0.25-dot edge nudge.
+
+### 16.3 Module size
+
+- The JSON needs a bigger code than the template's 29 x 29: Carbon Fiber version 9–10 (53–57 modules), PEEK version 8 (49 modules), Ink version 7 (45 modules). The space is fixed (43.94 pt = 183 dots at 300 dpi), so modules shrink: **Carbon Fiber and PEEK 3 dots (0.254 mm) at 300 dpi**, Ink 4 dots (0.339 mm); 2 dots for all three at 203 dpi. The code is about 0.57 in (14.5 mm) square either way.
+- **Minimum is now physical, 0.25 mm per module** (`QR_MIN_MODULE_MM`, replacing `QR_MIN_DOTS_PER_MODULE = 3`): 3 dots at 300 dpi, 2 dots at 203 dpi (0.250 mm). With a dots-only rule every Carbon Fiber label would have been refused at 203 dpi although its modules are the same physical size as at 300. Content needing smaller modules is refused with "The QR content is too long ...".
+- Error correction L would give fewer modules (49 for Carbon Fiber) but at 183 dots that is still 3 dots/module, so M (more damage tolerance) costs nothing in size.
+- **To verify on the real printer:** a 0.25 mm QR on a 300 dpi thermal head is normal, but it should be scanned on the phones / scanners actually used (`docs\FIRST_PRINT_CHECKLIST.md`). Tests check every printed module is exactly the encoded matrix (at 300 and 203 dpi) and that the printed code decodes to the expected JSON.
+
+### 16.4 Batch
+
+- Engine `labelgen.clean_batch()`: removes spaces and dashes, capitalises, requires exactly 6 letters or digits (A–Z, 0–9), returns "A4-07-01". "a4 07 01" and "A40701" are accepted; anything else: "Batch is 3 pairs of letters or digits, for example A4-07-01." (`cfg.BATCH_PARTS = 3`, `cfg.BATCH_PART_LEN = 2`.)
+- Window: three boxes separated by "-" (`Affix.TLabel`), equal widths, centred text. Each box accepts at most two ASCII letters/digits (validatecommand) and shows them in capitals as typed. After the second character, with the cursor at the end, focus moves to the next box with its text selected (typing replaces it). Backspace in an empty box moves back to the previous box. Pasting "A4-07-01" (or "a40701") into any box fills the boxes from there.
+- "Enter the Batch." / "Batch is 3 pairs ..." appears only once focus has left all three boxes (moving box to box mid-entry does not count as leaving).
+- Remembered as "A4-07-01" in `fields.cf.batch`.
+
+### 16.5 Roll ID per S/N
+
+- Engine: `build()` / `validate()` take `roll_id` as a list with one Roll ID per S/N (exactly `serial_count` entries), or one string used for every S/N (CLI, alignment label, tests). Each is checked like before (required, at most 40 characters, font glyphs, 110.88 pt fit). `FieldError` has a new `.index` (the Roll ID row) and the window prefixes the message with the S/N: "Roll ID for FR-5002-1600: Too long to fit on the label. ..." `validate()` now returns one values dict per S/N (serial included).
+- CLI: `--roll R-101 R-102 R-103` (one per S/N) or `--roll Engineering` (all).
+- Window: under ROLL ID, one row per S/N: the S/N (FR-5001-1600, ...) then its box. Rows follow NUMBER OF S/Ns and the labels follow the starting S/N (#1, #2 ... while the S/N is not valid). Lowering the count hides rows without losing what was typed; raising it brings the text back. "Enter the Roll ID for FR-5004-1600." appears once a Roll ID box has lost focus. The fields area scrolls (100 S/Ns = 100 rows).
+- Remembered as a list in `fields.cf.rolls`. A settings file from before has a single `roll` string: it loads as the first row.
+
+### 16.6 Tests
+
+- +26 engine (JSON QR per S/N on both templates with key order, fixed values match the templates above Details, module-exact snapping per type at 300 and 203 dpi, physical minimum, too-long refused, static switch, Batch forms and refusals, Roll ID per S/N, row index on errors, CLI with several Roll IDs); window +4 (Batch capitals, auto-advance, refusing a third character and symbols, Backspace back, paste; Batch errors wait until focus leaves; Roll ID rows follow the count and S/N and keep text; old settings with one Roll ID load). Existing tests now use valid batches. **165 tests pass.**
+- The .exe self-test and `tools/capture_ui.py` use two Roll IDs for Carbon Fiber.
+
+### 16.7 Error lines wrap to their real width
+
+The re-captured minimum-size screenshot (125 %, 1200 x 675) showed a long Roll ID error running under the fields' scrollbar: message lines wrapped at the fixed column width, but the scrollbar narrows the column when it appears. `MessageLine` now sets its wraplength from its actual width on every resize (minus the error strip's padding), so hints and errors always wrap inside the column. Checked in the re-captured `docs\screenshots\min_125_cf_error_rollover.png`; window tests pass.
+
+### 16.8 Verification for this change
+
+Full pytest (165 pass), screenshots re-captured (`docs\screenshots`), .exe rebuilt (47.2 MB). The .exe self-test (`selftest.py`) was **not** run for this change: the run did not complete and Adam asked to skip it. The `docs\screenshots\exe` images are from the previous build.

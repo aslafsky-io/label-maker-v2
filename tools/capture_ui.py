@@ -68,8 +68,8 @@ def run(scale, appearance):
             a.count_var.set(str(count))
             a.per_var.set(str(per))
             if type_key == "cf":
-                a.batch_var.set(batch)
-                a.roll_var.set(roll)
+                a.set_batch(batch)
+                a.set_roll_ids(roll if isinstance(roll, list) else [roll] * count)
             else:
                 a._set_date(dt.date(2026, 11, 18))
             a.type_box.focus_set()
@@ -113,20 +113,20 @@ def run(scale, appearance):
         (lambda: a.open_calendar(), 500), (shot("2_ink_calendar", lambda: a._cal_win), 50),
         (lambda: a._calendar_move(1), 200), (lambda: a._close_calendar(), 200),
         (fill("peek", "PM-9998", 3, 1), 300), (generate, 50), ("WAIT", 0), (shot("3_peek_rollover"), 50),
-        (fill("cf", "5001", 2, 3, "A4-07-01", "Engineering Trial Roll 07"), 300), (generate, 50),
+        (fill("cf", "5001", 2, 3, "A4-07-01", ["Engineering Trial Roll 07", "R-5002"]), 300), (generate, 50),
         ("WAIT", 0), (shot("4_cf"), 50),
         (lambda: (a.layer_var.set(True), a._redraw_preview()), 600), (shot("5_cf_print_layer"), 50),
-        (lambda: (a.layer_var.set(False), a.roll_var.set("Engineering trial roll for customer XYZ"),
-                  a.roll_entry.focus_set()), 600),
+        (lambda: (a.layer_var.set(False), a.set_roll_ids(["Engineering trial roll for customer XYZ"]),
+                  a.roll_entries[0].focus_set()), 600),
         (shot("6_cf_inline_error"), 50),
         # Monochrome template (DECISIONS 11)
-        (lambda: (a.roll_var.set("Engineering"), a.template_btns["mono"].invoke()), 300),
+        (lambda: (a.set_roll_ids(["Engineering", "R-5002"]), a.template_btns["mono"].invoke()), 300),
         (generate, 50), ("WAIT", 0), (shot("9_cf_monochrome"), 50),
         (lambda: (a.layer_var.set(True), a._redraw_preview()), 600), (shot("10_cf_monochrome_print_layer"), 50),
         (lambda: (a.layer_var.set(False), a.template_btns["color"].invoke()), 300),
         # Printer setup and the print confirm dialog. A fake Zebra stands in (no printer is
         # touched): device_info and list_printers are patched at the top of this script.
-        (lambda: (a.roll_var.set("Engineering"), a.settings.set("printer_name", FAKE_ZEBRA),
+        (lambda: (a.set_roll_ids(["Engineering", "R-5002"]), a.settings.set("printer_name", FAKE_ZEBRA),
                   a.settings.set("print_mode", "zpl"), a.settings.set("offset_x", 6),
                   a.settings.set("offset_y", -4)), 300),
         (generate, 50), ("WAIT", 0),
@@ -165,10 +165,10 @@ def run_min_125():
     a.serial_var.set("FR-9999-1600")
     a.count_var.set("3")
     a.per_var.set("2")
-    a.batch_var.set("A4-07-01")
-    a.roll_var.set("Engineering trial roll for customer XYZ")
+    a.set_batch("A4-07-01")
+    a.set_roll_ids(["Engineering trial roll for customer XYZ", "R-10000", "R-10001"])
     pump(0.6)
-    a.roll_entry.focus_force()
+    a.roll_entries[0].focus_force()
     pump(0.6)
     grab(a, "min_125_cf_error_rollover")
     ca, m = a.fields_area.canvas, a.roll_msg

@@ -114,7 +114,8 @@ class Settings:
                 # default; print_mode "" = ZPL for a Zebra, driver otherwise.
                 "template": "color",  # "color" (pre-printed roll) or "mono" (plain labels), DECISIONS 11
                 # Last entries per label type (DECISIONS 12): {"ink": {"start": ..., "count": ..., "per": ...},
-                # "cf": {..., "batch": ..., "roll": ...}}. Empty on a new system; the date is never stored.
+                # "cf": {..., "batch": "A4-07-01", "rolls": [one per S/N]}}. Empty on a new system; the
+                # date is never stored.
                 "fields": {},
                 "printer_name": "", "print_mode": "", "offset_x": 0, "offset_y": 0,
                 "rotate_180": False, "zpl_compression": "z64"}
@@ -159,11 +160,18 @@ class Settings:
         out = {}
         if not isinstance(raw, dict):
             return out
-        limits = {"start": 20, "count": 3, "per": 2, "batch": cfg.FREE_TEXT_MAX_CHARS, "roll": cfg.FREE_TEXT_MAX_CHARS}
+        limits = {"start": 20, "count": 3, "per": 2, "batch": cfg.FREE_TEXT_MAX_CHARS}
         for key, vals in raw.items():
             if key not in TYPE_ORDER or not isinstance(vals, dict):
                 continue
             clean = {k: v for k, v in vals.items() if k in limits and isinstance(v, str) and len(v) <= limits[k]}
+            # Roll IDs, one per S/N (DECISIONS 16). A file from before then has a single "roll": it
+            # becomes the first row.
+            rolls = vals.get("rolls", [vals["roll"]] if isinstance(vals.get("roll"), str) else [])
+            if isinstance(rolls, list):
+                rolls = [r for r in rolls[:cfg.MAX_SERIALS] if isinstance(r, str) and len(r) <= cfg.FREE_TEXT_MAX_CHARS]
+                if rolls:
+                    clean["rolls"] = rolls
             for k in ("count", "per"):
                 if k in clean and not (clean[k].isascii() and clean[k].isdigit()):
                     del clean[k]
@@ -199,6 +207,15 @@ class MessageLine(ttk.Label):
         super().__init__(master, text="", style="Hint.TLabel", anchor="w", justify="left", **kw)
         self.kind = "hint"
         self._after = after  # the widget this line sits under
+        # Wrap to the width actually given (narrower while the fields' scrollbar shows), not the
+        # fixed column width, so a long message never runs under the scrollbar (DECISIONS 16.7).
+        self.bind("<Configure>", self._rewrap)
+
+    def _rewrap(self, event):
+        pad = b.px(28)  # FieldError.TLabel's left and right padding, with a little slack
+        want = max(b.px(80), event.width - pad)
+        if abs(int(str(self.cget("wraplength")) or 0) - want) > 1:
+            self.configure(wraplength=want)
 
     def show(self, text, kind="hint"):
         """Show a hint or an error; an empty line takes no space, so a short window keeps room."""
@@ -574,25 +591,170 @@ class App(tk.Tk):
 
         # BATCH, ROLL ID (Carbon Fiber)
         self.cf_group = ttk.Frame(f)
-        self.batch_var, self.roll_var = tk.StringVar(), tk.StringVar()
-        maxlen = self._vcmd(lambda p: len(p) <= cfg.FREE_TEXT_MAX_CHARS)
+        # Batch: three boxes of two characters, "A4" - "07" - "01" (DECISIONS 16). Letters and digits
+        # only, always capitals; the cursor jumps to the next box after two characters, Backspace in an
+        # empty box goes back, and pasting "A4-07-01" into any box fills the boxes from there.
         Caption(self.cf_group, "Batch").pack(anchor="w", pady=(gap, 0))
-        self.batch_entry = ttk.Entry(self.cf_group, textvariable=self.batch_var, validate="key",
-                                     validatecommand=maxlen, font=b.FONT_BODY)
-        self.batch_entry.pack(fill="x", pady=(b.px(4), 0))
-        self.batch_msg = MessageLine(self.cf_group, self.batch_entry, wraplength=wrap)
+        brow = ttk.Frame(self.cf_group)
+        brow.pack(fill="x", pady=(b.px(4), 0))
+        self.batch_vars, self.batch_entries = [], []
+        pair_ok = self._vcmd(lambda p: len(p) <= cfg.BATCH_PART_LEN and (p == "" or (p.isascii() and p.isalnum())))
+        for i in range(cfg.BATCH_PARTS):
+            if i:
+                ttk.Label(brow, text="-", style="Affix.TLabel").grid(row=0, column=2 * i - 1, padx=b.px(6))
+            brow.columnconfigure(2 * i, weight=1, uniform="batch")
+            var = tk.StringVar()
+            e = ttk.Entry(brow, textvariable=var, validate="key", validatecommand=pair_ok, font=b.FONT_BODY,
+                          width=4, justify="center")
+            e.grid(row=0, column=2 * i, sticky="ew")
+            var.trace_add("write", lambda *a, i=i: self._batch_typed(i))
+            e.bind("<FocusOut>", lambda ev: self.after_idle(self._batch_left))
+            e.bind("<BackSpace>", lambda ev, i=i: self._batch_back(i))
+            e.bind("<<Paste>>", lambda ev, i=i: self._batch_paste(i))
+            self.batch_vars.append(var)
+            self.batch_entries.append(e)
+        self.batch_msg = MessageLine(self.cf_group, brow, wraplength=wrap)
+        # Roll ID: one box per S/N, each labelled with its S/N, following NUMBER OF S/Ns (DECISIONS 16).
         Caption(self.cf_group, "Roll ID").pack(anchor="w", pady=(gap, 0))
-        self.roll_entry = ttk.Entry(self.cf_group, textvariable=self.roll_var, validate="key",
-                                    validatecommand=maxlen, font=b.FONT_BODY)
-        self.roll_entry.pack(fill="x", pady=(b.px(4), 0))
-        self.roll_msg = MessageLine(self.cf_group, self.roll_entry, wraplength=wrap)
-        for key, entry, var in (("batch", self.batch_entry, self.batch_var), ("roll_id", self.roll_entry, self.roll_var)):
-            var.trace_add("write", lambda *a, k=key: (self._restoring or self.touched.add(k), self._changed(k)))
-            entry.bind("<FocusOut>", lambda e, k=key: (self.touched.add(k), self._schedule_validate()))
+        self.roll_frame = ttk.Frame(self.cf_group)
+        self.roll_frame.pack(fill="x")
+        self.roll_vars, self.roll_rows = [], []   # vars outlive their rows, so lowering the count loses nothing
+        self.roll_msg = MessageLine(self.cf_group, self.roll_frame, wraplength=wrap)
+        self._roll_maxlen = self._vcmd(lambda p: len(p) <= cfg.FREE_TEXT_MAX_CHARS)
+        self._sync_roll_rows()
 
         self.field_msgs = {"serial": self.serial_msg, "serial_count": self.counts_msg,
                            "labels_per_serial": self.counts_msg, "date": self.date_msg,
                            "batch": self.batch_msg, "roll_id": self.roll_msg}
+
+    # ------------------------------------------------------------------ batch boxes and roll ID rows
+    def batch_text(self):
+        """The three batch boxes as "A4-07-01"; "" when all are empty."""
+        parts = [v.get() for v in self.batch_vars]
+        return "-".join(parts) if any(parts) else ""
+
+    def set_batch(self, text):
+        """Fill the boxes from "A4-07-01" (or "a40701"); anything else is split into pairs as far as it goes."""
+        s = "".join(c for c in (text or "").upper() if c.isascii() and c.isalnum())
+        k = cfg.BATCH_PART_LEN
+        for i, var in enumerate(self.batch_vars):
+            var.set(s[i * k:(i + 1) * k])
+
+    def _batch_typed(self, i):
+        var, entry = self.batch_vars[i], self.batch_entries[i]
+        text = var.get()
+        if text != text.upper():
+            var.set(text.upper())  # re-enters this trace once with the capitals
+            return
+        if not self._restoring and len(text) == cfg.BATCH_PART_LEN and i + 1 < len(self.batch_entries):
+            self.after_idle(self._batch_advance, i)  # once the key has been fully handled
+        self._changed("batch")
+
+    def _batch_advance(self, i):
+        """Two characters typed in box i with the cursor at its end: on to the next box."""
+        entry = self.batch_entries[i]
+        try:
+            if self.focus_get() is not entry or entry.index("insert") != len(self.batch_vars[i].get()):
+                return
+        except (KeyError, tk.TclError):
+            return
+        nxt = self.batch_entries[i + 1]
+        nxt.focus_set()
+        nxt.select_range(0, "end")  # typing replaces what is there
+        nxt.icursor("end")
+
+    def _batch_left(self):
+        """Focus left a batch box: complain about a missing or short batch only once it has left all
+        three (moving from box to box mid-entry is not 'done')."""
+        try:
+            inside = self.focus_get() in self.batch_entries
+        except (KeyError, tk.TclError):
+            inside = False
+        if not inside:
+            self.touched.add("batch")
+            self._schedule_validate()
+
+    def _batch_back(self, i):
+        e = self.batch_entries[i]
+        if i and not self.batch_vars[i].get() and not e.selection_present():
+            prev = self.batch_entries[i - 1]
+            prev.focus_set()
+            prev.icursor("end")
+            return "break"
+        return None
+
+    def _batch_paste(self, i):
+        try:
+            clip = self.clipboard_get()
+        except tk.TclError:
+            return "break"
+        s = "".join(c for c in clip.upper() if c.isascii() and c.isalnum())
+        k = cfg.BATCH_PART_LEN
+        if len(s) <= k and not self.batch_entries[i].selection_present():
+            s = (self.batch_vars[i].get() + s)[:k]
+        for j in range(i, len(self.batch_vars)):
+            self.batch_vars[j].set(s[(j - i) * k:(j - i + 1) * k])
+            if len(s) <= (j - i + 1) * k:
+                break
+        last = min(len(self.batch_entries) - 1, i + max(0, (len(s) - 1) // k))
+        self.batch_entries[last].focus_set()
+        self.batch_entries[last].icursor("end")
+        return "break"
+
+    def roll_ids(self):
+        """One Roll ID per S/N, as typed (the engine strips and checks them)."""
+        return [v.get() for v in self.roll_vars[:len(self.roll_rows)]]
+
+    def set_roll_ids(self, values):
+        for i, text in enumerate(values):
+            while i >= len(self.roll_vars):
+                self._new_roll_var()
+            self.roll_vars[i].set(text)
+
+    def _new_roll_var(self):
+        var = tk.StringVar()
+        # Typing in one row must not flag the rows not reached yet: "Enter the Roll ID" waits for a
+        # Roll ID box to lose focus (touched), like the other fields.
+        var.trace_add("write", lambda *a: self._changed("roll_id"))
+        self.roll_vars.append(var)
+        return var
+
+    def _roll_serials(self, n):
+        """S/N text for each roll row: the real S/Ns when the starting S/N is valid, else #1, #2..."""
+        try:
+            serials, _ = lg.serial_range(self.type_key, self.serial_text().strip(), n)
+            return serials
+        except (ValueError, AttributeError):
+            return [f"#{i + 1}" for i in range(n)]
+
+    def _sync_roll_rows(self):
+        """One Roll ID row per S/N (NUMBER OF S/Ns), labelled with its S/N."""
+        if not hasattr(self, "roll_frame"):
+            return
+        n = self._int_or_none(self.count_var) or 1
+        n = max(1, min(n, cfg.MAX_SERIALS))
+        while len(self.roll_rows) < n:
+            i = len(self.roll_rows)
+            var = self.roll_vars[i] if i < len(self.roll_vars) else self._new_roll_var()
+            row = ttk.Frame(self.roll_frame)
+            lbl = ttk.Label(row, text="", style="Affix.TLabel", width=13, anchor="w")
+            lbl.pack(side="left", padx=(0, b.px(6)))
+            e = ttk.Entry(row, textvariable=var, validate="key", validatecommand=self._roll_maxlen, font=b.FONT_BODY)
+            e.pack(side="left", fill="x", expand=True)
+            e.bind("<FocusOut>", lambda ev: (self.touched.add("roll_id"), self._schedule_validate()))
+            if self.busy:
+                e.configure(state="disabled")
+            row.pack(fill="x", pady=(b.px(4), 0))
+            self.roll_rows.append((row, lbl, e))
+        while len(self.roll_rows) > n:
+            row, _, _ = self.roll_rows.pop()
+            row.destroy()
+        for (row, lbl, e), sn in zip(self.roll_rows, self._roll_serials(n)):
+            lbl.configure(text=sn)
+
+    @property
+    def roll_entries(self):
+        return [e for _, _, e in self.roll_rows]
 
     def _build_preview(self, p):
         top = ttk.Frame(p, style="Panel.TFrame")
@@ -772,11 +934,11 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------------ field memory (DECISIONS 12)
     MEMORY_KEYS = {"ink": ("start", "count", "per"), "peek": ("start", "count", "per"),
-                   "cf": ("start", "count", "per", "batch", "roll")}
+                   "cf": ("start", "count", "per", "batch", "rolls")}
 
     def _current_fields(self):
         vals = {"start": self.serial_text(), "count": self.count_var.get(), "per": self.per_var.get(),
-                "batch": self.batch_var.get(), "roll": self.roll_var.get()}
+                "batch": self.batch_text(), "rolls": self.roll_ids()}
         return {k: vals[k] for k in self.MEMORY_KEYS[self.type_key]}
 
     def _remember_fields(self):
@@ -811,10 +973,12 @@ class App(tk.Tk):
             self.count_var.set(v.get("count") or "1")
             self.per_var.set(v.get("per") or "1")
             if key == "cf":
-                self.batch_var.set(v.get("batch", ""))
-                self.roll_var.set(v.get("roll", ""))
+                self.set_batch(v.get("batch", ""))
+                rolls = v.get("rolls", [])
+                self.set_roll_ids(list(rolls) + [""] * (len(self.roll_vars) - len(rolls)))
         finally:
             self._restoring = False
+        self._sync_roll_rows()
 
     def _placeholder_show(self, force=False):
         if self.serial_var.get() and not self._placeholder_on:
@@ -841,6 +1005,8 @@ class App(tk.Tk):
         return p == "" or (p.isascii() and p.isdigit() and 1 <= int(p) <= hi)
 
     def _changed(self, field):
+        if field in ("serial", "serial_count"):
+            self._sync_roll_rows()  # one Roll ID row per S/N, labelled with the S/Ns
         if field == "serial" and self._placeholder_on:
             return
         self._remember_fields()
@@ -897,32 +1063,39 @@ class App(tk.Tk):
             ok = False
             msgs.setdefault("labels_per_serial", f"Enter labels per S/N, 1 to {cfg.MAX_LABELS_PER_SERIAL}.")
 
-        for fkey, var, name in (("batch", self.batch_var, "Batch"), ("roll_id", self.roll_var, "Roll ID")):
-            if fkey not in lt.field_keys:
-                continue
-            text = var.get()
-            if not text.strip():
+        if "batch" in lt.field_keys:
+            parts = [v.get() for v in self.batch_vars]
+            if not all(len(p) == cfg.BATCH_PART_LEN for p in parts):
                 ok = False
-                if fkey in self.touched:
-                    msgs[fkey] = f"Enter the {name}."
-                continue
-            try:
-                clean = lg.clean_free_text(fkey, name, text)
-                fit = lg.fit_check(key, fkey, clean)
-                if not fit.fits:
+                if "batch" in self.touched:
+                    msgs["batch"] = ("Enter the Batch." if not any(parts) else
+                                     f"Batch is {cfg.BATCH_PARTS} pairs of letters or digits, for example A4-07-01.")
+        if "roll_id" in lt.field_keys:
+            serials_for_rows = self._roll_serials(len(self.roll_rows))
+            for i, text in enumerate(self.roll_ids()):
+                where = f" for {serials_for_rows[i]}" if len(self.roll_rows) > 1 else ""
+                if not text.strip():
                     ok = False
-                    msgs[fkey] = fit.message
-            except lg.FieldError as e:
-                ok = False
-                msgs[fkey] = str(e)
+                    if "roll_id" in self.touched:
+                        msgs.setdefault("roll_id", f"Enter the Roll ID{where}.")
+                    continue
+                try:
+                    clean = lg.clean_free_text("roll_id", "Roll ID", text)
+                    fit = lg.fit_check(key, "roll_id", clean)
+                    if not fit.fits:
+                        ok = False
+                        msgs.setdefault("roll_id", f"Roll ID{where}: {fit.message}")
+                except lg.FieldError as e:
+                    ok = False
+                    msgs.setdefault("roll_id", f"Roll ID{where}: {e}")
 
         if ok:  # the engine's full check, the same one build() runs
             try:
-                lg.validate(key, start, count, per, date=self.date, batch=self.batch_var.get(),
-                            roll_id=self.roll_var.get())
+                lg.validate(key, start, count, per, date=self.date, batch=self.batch_text(),
+                            roll_id=self.roll_ids() if "roll_id" in lt.field_keys else None)
             except lg.FieldError as e:
                 ok = False
-                msgs[e.field] = str(e)
+                msgs[e.field] = self._field_error_text(e)
 
         shown = set()
         for fkey, line in self.field_msgs.items():
@@ -944,6 +1117,13 @@ class App(tk.Tk):
         self._show_warnings(warnings if not self.job else self.job.warnings)
         self.valid = ok
         self._update_generate_state()
+
+    def _field_error_text(self, e):
+        """An engine FieldError as shown under its field; a Roll ID error names the S/N's row."""
+        idx = getattr(e, "index", None)
+        if e.field == "roll_id" and idx is not None and len(self.roll_rows) > 1:
+            return f"Roll ID for {self._roll_serials(len(self.roll_rows))[idx]}: {e}"
+        return str(e)
 
     def _show_warnings(self, warnings):
         if warnings:
@@ -1070,7 +1250,8 @@ class App(tk.Tk):
     def _params(self):
         return dict(type_key=self.type_key, start=self.serial_text().strip(),
                     serial_count=int(self.count_var.get()), labels_per_serial=int(self.per_var.get()),
-                    date=self.date, batch=self.batch_var.get(), roll_id=self.roll_var.get(),
+                    date=self.date, batch=self.batch_text(),
+                    roll_id=self.roll_ids() if self.type_key == "cf" else None,
                     dpi=int(self.settings["printer_dpi"]), template=self.template_var.get())
 
     def _run(self, busy_text, status_text, work, done, lock=True):
@@ -1124,13 +1305,13 @@ class App(tk.Tk):
         else:
             field = getattr(payload, "field", None)
             if field in self.field_msgs:
-                self.field_msgs[field].show(str(payload), "error")
+                self.field_msgs[field].show(self._field_error_text(payload), "error")
             self._status(f"Could not generate the labels: {payload}", "error")
 
     def _set_busy(self, busy, text="GENERATING..."):
         self.busy = busy
         state = "disabled" if busy else "normal"
-        for w in (self.serial_entry, self.count_spin, self.per_spin, self.batch_entry, self.roll_entry,
+        for w in (self.serial_entry, self.count_spin, self.per_spin, *self.batch_entries, *self.roll_entries,
                   self.pick_btn, self.today_btn, self.setup_btn, self.artwork_toggle,
                   *self.template_btns.values()):
             w.configure(state=state)

@@ -7,7 +7,7 @@ Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; tha
 ## What it does
 
 - Choose the **print template**: **COLOR** (pre-printed color roll; the Zebra prints only the black layer) or **MONOCHROME** (plain white labels; the Zebra prints the whole label in black).
-- Choose the label type, the starting S/N, the number of S/Ns (1 to 100) and labels per S/N (1 to 10); pick the manufacture date from a calendar (Ink, PEEK) or type Batch and Roll ID (Carbon Fiber).
+- Choose the label type, the starting S/N, the number of S/Ns (1 to 100) and labels per S/N (1 to 10); pick the manufacture date from a calendar (Ink, PEEK) or (Carbon Fiber) type the Batch in three two-character boxes and one Roll ID per S/N.
 - Checks everything as you type (S/N format, the 9999 rollover, whether text fits on the label) and shows each problem in words under its field.
 - **GENERATE** builds the labels; the preview shows each S/N in colour or as the exact dots the Zebra will print.
 - **SAVE PDF** (print layer, or with artwork for viewing), **OPEN PDF**, **PRINT** (ZPL straight to the Zebra, or through a Windows driver), **PRINTER SETUP** (printer, resolution, position offset, alignment test).
@@ -17,7 +17,7 @@ Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; tha
 
 - **The .exe:** `dist\IO Label Maker.exe`. One file, no install, no Python needed. Copy it anywhere and double-click.
 - **From source** (development): `.venv\Scripts\pythonw app.py`.
-- **Command line** (no window, for testing): `.venv\Scripts\python labelgen.py --type cf --start 5001 --serials 3 --per 2 --batch A4-07-01 --roll Engineering [--date 2026-06-18] [--artwork] [--dpi 300] [--out path]`.
+- **Command line** (no window, for testing): `.venv\Scripts\python labelgen.py --type cf --start 5001 --serials 3 --per 2 --batch A4-07-01 --roll R-101 R-102 R-103 [--date 2026-06-18] [--artwork] [--dpi 300] [--out path]`.
 
 ## Rebuilding the .exe
 
@@ -32,7 +32,7 @@ To check a built .exe end to end without a printer, set `LABELMAKER_SELFTEST` to
 
 ## Settings
 
-`%APPDATA%\IO Label Maker\settings.json`: appearance, print template, last label type, the last entries for each label type (S/N, counts, Batch, Roll ID; never the date, which always starts at today), output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
+`%APPDATA%\IO Label Maker\settings.json`: appearance, print template, last label type, the last entries for each label type (S/N, counts, Batch, the Roll IDs; never the date, which always starts at today), output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
 
 ## Zebra setup
 
@@ -63,13 +63,13 @@ The templates are `assets\Thermal Labels.pdf` (color stock: six pages, each labe
 
 A new label type is a new entry in `label_config.LABEL_TYPES` (and its pages in the PDF).
 
-## Dynamic QR codes (off)
+## QR codes
 
-Every label prints the template's QR (https://impossible-objects.com/). To give each label its own QR content:
+Each S/N gets its own QR holding the label's main information as compact JSON, keyed by the label's own headings, for example:
 
-1. In `labelgen.py`, make `qr_payload(type_key, fields)` return the text to encode; `fields` holds the label's values, including `fields["serial"]`.
-2. Set `DYNAMIC_QR = True` in `labelgen.py`.
-3. Rebuild. The code is drawn on whole printer dots inside the template QR's area; content too long for at least 3 dots per module is refused with a clear error. See DECISIONS 5.6.
+`{"Product Name":"CBAM Carbon Fiber","S/N":"FR-5001-1600","Batch":"A4-07-01","Roll ID":"Engineering","Grammage":"17 g/m2","Dimensions":"0.513 W x 1600 L (m)","Type":"Non-Woven Veil"}`
+
+Ink and PEEK hold Product Name, S/N, Manufacture Date, Product ID and Ink Volume / Net. Weight. Nothing from "Details" down is included. What goes in is listed per label type in `label_config.py` (`qr_info`); the fixed values must match the template (a test checks). The code is drawn on whole printer dots inside the template QR's area, at least 0.25 mm per module. Setting `DYNAMIC_QR = False` in `labelgen.py` prints the template's website QR instead. See DECISIONS 16.
 
 ## Project layout
 

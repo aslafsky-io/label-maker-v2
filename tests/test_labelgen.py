@@ -39,7 +39,7 @@ def decode_qr(bitmap, dpi):
     a = np.asarray(bitmap.convert("L"))
     s = dpi / 72
     x0, y0, x1, y1 = (int(v * s) for v in cfg.QR_BBOX)
-    crop = a[y0 - 20:y1 + 20, x0 - 20:x1 + 20]
+    crop = a[y0 - 1:y1 + 2, x0 - 1:x1 + 2]  # the code only (nearby text can confuse the detector)
     crop = cv2.copyMakeBorder(crop, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
     crop = cv2.resize(crop, None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
     text, _, _ = cv2.QRCodeDetector().detectAndDecode(crop)
@@ -112,6 +112,7 @@ def test_date_format():
 
 def test_date_defaults_to_today():
     _, values, _ = lg.validate("peek", "PM-1")
+    values = values[0]
     assert values["date"] == lg.format_date(dt.date.today())
 
 
@@ -143,28 +144,67 @@ def test_fit_check_fits_and_rejects():
 
 def test_build_blocks_too_long_text():
     with pytest.raises(lg.FieldError, match=r"Too long to fit on the label\. Shorten by about \d+ characters\.") as e:
-        lg.build("cf", "FR-5001-1600", batch="A4", roll_id="Engineering trial roll for customer XYZ")
+        lg.build("cf", "FR-5001-1600", batch="A4-07-01", roll_id="Engineering trial roll for customer XYZ")
     assert e.value.field == "roll_id"
 
 
 def test_free_text_cap_41_chars():
     with pytest.raises(lg.FieldError, match="at most 40 characters") as e:
-        lg.validate("cf", "FR-5001-1600", batch="i" * 41, roll_id="R")
+        lg.validate("cf", "FR-5001-1600", batch="A4-07-01", roll_id="i" * 41)
+    assert e.value.field == "roll_id"
+
+
+# ---------------------------------------------------------------- batch format and roll IDs (DECISIONS 16)
+@pytest.mark.parametrize("text", ["A4-07-01", "a4-07-01", " A4 07 01 ", "a40701", "A4--07-01"])
+def test_batch_forms(text):
+    assert lg.clean_batch(text) == "A4-07-01"
+
+
+@pytest.mark.parametrize("text,msg", [("", "Enter the Batch"), (" - ", "Enter the Batch"),
+                                      ("A4", "3 pairs"), ("A4-07-011", "3 pairs"), ("A4-07-0!", "3 pairs"),
+                                      ("A4-07-0É", "3 pairs")])
+def test_batch_refused(text, msg):
+    with pytest.raises(lg.FieldError, match=msg) as e:
+        lg.validate("cf", "5001", batch=text, roll_id="R")
     assert e.value.field == "batch"
+
+
+def test_roll_id_per_serial(tmp_path):
+    rolls = ["R-101", "Engineering", "Trial 7"]
+    serials, values, _ = lg.validate("cf", "5001", 3, batch="b1-02-03", roll_id=[" R-101 ", "Engineering", "Trial 7"])
+    assert [v["roll_id"] for v in values] == rolls and [v["serial"] for v in values] == serials
+    assert all(v["batch"] == "B1-02-03" for v in values)
+    job = lg.build("cf", "5001", 3, 2, batch="B1-02-03", roll_id=rolls)
+    for item, roll in zip(job.items, rolls):
+        assert item.values["roll_id"] == roll and roll in item.print_page.get_text()
+    assert lg.rebuild(job, 203).params["roll_id"] == rolls
+    # one string is used for every S/N (CLI, alignment)
+    assert {v["roll_id"] for v in lg.validate("cf", "5001", 2, batch="A4-07-01", roll_id="X")[1]} == {"X"}
+    with pytest.raises(lg.FieldError, match="one Roll ID for each S/N") as e:
+        lg.validate("cf", "5001", 3, batch="A4-07-01", roll_id=["a", "b"])
+    assert e.value.field == "roll_id"
+
+
+@pytest.mark.parametrize("bad,match", [("", "Enter the Roll ID"), ("Roll ✓", "can't print"),
+                                       ("Engineering trial roll for customer XYZ", "Too long")])
+def test_roll_id_error_names_the_row(bad, match):
+    with pytest.raises(lg.FieldError, match=match) as e:
+        lg.validate("cf", "5001", 3, batch="A4-07-01", roll_id=["ok", bad, "ok"])
+    assert e.value.field == "roll_id" and e.value.index == 1
 
 
 @pytest.mark.parametrize("text,char", [("Roll ✓", "✓"), ("日本", "日"), ("A\tB", "U+0009")])
 def test_missing_glyph_rejected(text, char):
     with pytest.raises(lg.FieldError, match="can't print") as e:
-        lg.validate("cf", "FR-5001-1600", batch="A4", roll_id=text)
+        lg.validate("cf", "FR-5001-1600", batch="A4-07-01", roll_id=text)
     assert char in str(e.value)
 
 
 def test_free_text_required_and_stripped():
     with pytest.raises(lg.FieldError, match="Enter the Batch"):
         lg.validate("cf", "FR-5001-1600", batch="   ", roll_id="x")
-    _, values, _ = lg.validate("cf", "FR-5001-1600", batch="  A4-07-01 ", roll_id="Engineering")
-    assert values["batch"] == "A4-07-01"
+    _, values, _ = lg.validate("cf", "FR-5001-1600", batch="  a4-07-01 ", roll_id=" Engineering ")
+    assert values[0]["batch"] == "A4-07-01" and values[0]["roll_id"] == "Engineering"
 
 
 def test_layout_matches_template_widths():
@@ -230,11 +270,12 @@ def test_template_qr_decodes(dpi):
     assert decode_qr(lg.print_bitmap(template_page(3), dpi), dpi) == cfg.QR_URL
 
 
-@pytest.mark.parametrize("dpi,n", [(203, 4), (300, 6)])
-def test_qr_snapped_modules(dpi, n):
-    job = lg.build("ink", "IS-4095", date=D, dpi=dpi)
+@pytest.mark.parametrize("key,dpi,n", [("ink", 203, 2), ("ink", 300, 4), ("cf", 203, 2), ("cf", 300, 3)])
+def test_qr_snapped_modules(key, dpi, n):
+    job = lg.build(key, **PLACEHOLDER_ARGS[key], dpi=dpi)
     assert job.dpi == dpi and job.qr_dots_per_module == n
-    matrix = lg._template_qr_matrix()
+    payload = lg.qr_payload(key, job.items[0].values)
+    matrix = lg.encode_qr(payload)
     N = len(matrix)
     got_n, left, top = lg.qr_placement(N, dpi)
     assert got_n == n
@@ -250,33 +291,78 @@ def test_qr_snapped_modules(dpi, n):
     # nothing printed in the ring just outside the code (quiet zone stays white)
     assert not a[top - 2:top, left:left + N * n].any() and not a[top + N * n:top + N * n + 2, left:left + N * n].any()
     assert not a[top:top + N * n, left - 2:left].any() and not a[top:top + N * n, left + N * n:left + N * n + 2].any()
-    assert decode_qr(lg.print_bitmap(job.items[0].print_page, dpi), dpi) == cfg.QR_URL
+    assert decode_qr(lg.print_bitmap(job.items[0].print_page, dpi), dpi) == payload
     # COLOR page gets the same snapped code
-    assert decode_qr(lg.print_bitmap(job.items[0].color_page, dpi), dpi) == cfg.QR_URL
+    assert decode_qr(lg.print_bitmap(job.items[0].color_page, dpi), dpi) == payload
 
 
-def test_dynamic_qr_path(monkeypatch):
-    payload = "https://impossible-objects.com/?sn=IS-4095"
-    monkeypatch.setattr(lg, "DYNAMIC_QR", True)
-    monkeypatch.setattr(lg, "qr_payload", lambda t, f: f"https://impossible-objects.com/?sn={f['serial']}")
-    job = lg.build("ink", "IS-4095", 2, date=D)
-    assert job.qr_dots_per_module >= cfg.QR_MIN_DOTS_PER_MODULE
-    assert job.dpi == 300
-    assert decode_qr(lg.print_bitmap(job.items[0].print_page, job.dpi), job.dpi) == payload
-    assert decode_qr(lg.print_bitmap(job.items[1].print_page, job.dpi), job.dpi).endswith("IS-4096")
+QR_EXPECTED = {
+    "cf": {"Product Name": "CBAM Carbon Fiber", "S/N": "FR-5001-1600", "Batch": "A4-07-01", "Roll ID": "R-101",
+           "Grammage": "17 g/m2", "Dimensions": "0.513 W x 1600 L (m)", "Type": "Non-Woven Veil"},
+    "ink": {"Product Name": "CBAM INK", "S/N": "IS-4095", "Manufacture Date": "6/18/2026",
+            "Product ID": "IO-001-039C", "Ink Volume": "8 L"},
+    "peek": {"Product Name": "CBAM PEEK", "S/N": "PM-5087", "Manufacture Date": "6/18/2026",
+             "Product ID": "IO-017-0002B", "Net. Weight": "23 KG"},
+}
+
+
+@pytest.mark.parametrize("template", ["color", "mono"])
+def test_qr_holds_label_json_per_serial(template):
+    # DECISIONS 16: each S/N's QR is a JSON object of the label's main information, in label order
+    args = {"cf": dict(start="5001", batch="a4-07-01", roll_id=["R-101", "Trial Roll 07"]),
+            "ink": dict(start="IS-4095", date=D), "peek": dict(start="PM-5087", date=D)}
+    for key, a in args.items():
+        job = lg.build(key, serial_count=2, **a, template=template)
+        got = [json.loads(decode_qr(lg.print_bitmap(i.print_page, 300), 300)) for i in job.items]
+        assert got[0] == QR_EXPECTED[key] and list(got[0]) == list(QR_EXPECTED[key])  # key order too
+        assert got[1]["S/N"] == job.items[1].serial and got[1]["S/N"] != got[0]["S/N"]
+        if key == "cf":
+            assert got[1]["Roll ID"] == "Trial Roll 07"
+        assert lg.qr_payload(key, job.items[0].values) == json.dumps(QR_EXPECTED[key], separators=(",", ":"))
+
+
+@pytest.mark.parametrize("key", ["ink", "peek", "cf"])
+@pytest.mark.parametrize("template", ["color", "mono"])
+def test_qr_fixed_values_are_the_labels_own(key, template):
+    # Every fixed QR value is printed on that template, above "Details" (nothing from Details or below)
+    lt = cfg.LABEL_TYPES[key]
+    page = lg._template(template)[lt.color_page if template == "color" else lt.mono_page]
+    blocks = page.get_text("blocks")
+    details_y = next(b[1] for b in blocks if b[4].strip() == "Details")
+    above = " ".join(b[4] for b in blocks if b[1] < details_y)
+    for json_key, fkey, fixed in lt.qr_info:
+        if fkey is None:
+            assert fixed in above, (json_key, fixed)
+        else:
+            assert fkey in lt.field_keys
+        if json_key != "Product Name":
+            assert json_key in above  # the key is the label's own heading
+    assert lt.qr_info[0][0] == "Product Name" and blocks  # product name = the label heading
+
+
+def test_qr_too_long_refused(monkeypatch):
     monkeypatch.setattr(lg, "qr_payload", lambda t, f: "x" * 600)
     with pytest.raises(ValueError, match="QR content is too long"):
         lg.build("ink", "IS-4095", date=D)
 
 
-def test_dynamic_qr_off_by_default():
-    assert lg.DYNAMIC_QR is False and lg.qr_payload("ink", {"serial": "IS-4095"}) is None
+def test_qr_minimum_module_is_physical():
+    # 0.25 mm: 3 dots at 300 dpi, 2 at 203 dpi (DECISIONS 16)
+    assert lg.qr_min_dots(300) == 3 and lg.qr_min_dots(203) == 2 and lg.qr_min_dots(600) == 6
+
+
+def test_static_qr_switch(monkeypatch):
+    # DYNAMIC_QR = False puts the template's own website QR back
+    monkeypatch.setattr(lg, "DYNAMIC_QR", False)
+    job = lg.build("ink", "IS-4095", date=D)
+    assert job.qr_dots_per_module == 6
+    assert decode_qr(lg.print_bitmap(job.items[0].print_page, 300), 300) == cfg.QR_URL
 
 
 # ---------------------------------------------------------------- redaction safety
 @pytest.mark.parametrize("key,args", [("ink", dict(start="IS-1234", date=dt.date(2027, 1, 1))),
                                       ("peek", dict(start="PM-1", date=dt.date(2027, 1, 1))),
-                                      ("cf", dict(start="7000", batch="B9", roll_id="Test"))])
+                                      ("cf", dict(start="7000", batch="B9-00-01", roll_id="Test"))])
 def test_redaction_safety(key, args):
     lt = cfg.LABEL_TYPES[key]
     job = lg.build(key, **args)
@@ -307,6 +393,10 @@ def test_cli(tmp_path):
     assert lg.main(["--type", "cf", "--start", "FR-5001-1600", "--serials", "2", "--per", "2",
                     "--batch", "A4-07-01", "--roll", "Engineering", "--out", str(out)]) == 0
     assert fitz.open(out).page_count == 4
+    out2 = tmp_path / "cf2.pdf"
+    assert lg.main(["--type", "cf", "--start", "5001", "--serials", "2", "--batch", "A40701",
+                    "--roll", "R-1", "R-2", "--out", str(out2)]) == 0
+    assert ["R-1" in p.get_text() for p in fitz.open(out2)] == [True, False]
     assert lg.main(["--type", "ink", "--start", "PM-1", "--out", str(tmp_path / "bad.pdf")]) == 2
 
 
@@ -314,7 +404,7 @@ def test_default_dpi_is_printer_dpi():
     # Zebra ZD4A043 = 300 dpi printhead (DECISIONS 5.9)
     assert cfg.PRINTER_DPI == 300 and lg.DEFAULT_DPI == 300
     job = lg.build("ink", "IS-4095", date=D)
-    assert job.dpi == 300 and job.qr_dots_per_module == 6
+    assert job.dpi == 300 and job.qr_dots_per_module == 4  # JSON QR (DECISIONS 16): 45 modules
     assert lg.print_bitmap(job.items[0].print_page).size == (1200, 1800)
 
 
@@ -333,7 +423,7 @@ def test_cf_suffix_is_fixed():
 MONO_ARGS = {
     "ink": dict(start="IS-1234", date=dt.date(2027, 1, 2)),
     "peek": dict(start="PM-77", date=dt.date(2027, 1, 2)),
-    "cf": dict(start="7000", batch="B9", roll_id="Test roll"),
+    "cf": dict(start="7000", batch="B9-00-01", roll_id="Test roll"),
 }
 
 
@@ -361,7 +451,7 @@ def test_mono_build(key):
     keep = lambda p: sorted((d["type"], tuple(round(v, 2) for v in d["rect"])) for d in p.get_drawings()
                             if not qr.contains(d["rect"]))
     assert keep(page) == keep(tpl)
-    assert decode_qr(lg.print_bitmap(page, 300), 300) == cfg.QR_URL
+    assert json.loads(decode_qr(lg.print_bitmap(page, 300), 300))["S/N"] == job.items[0].serial
     # the black title rule (yellow on the colour stock) prints
     black = ~np.asarray(lg.print_bitmap(page, 300))
     assert black[round(42.62 * 300 / 72), 600]
@@ -372,7 +462,7 @@ def test_mono_build(key):
 def test_mono_alignment_and_rebuild_keep_template():
     a = lg.alignment_job("peek", 300, "mono")
     assert a.template == "mono" and lg.rebuild(a, 203).template == "mono"
-    j = lg.build("cf", "5001", batch="A4", roll_id="R", template="mono")
+    j = lg.build("cf", "5001", batch="A4-07-01", roll_id="R", template="mono")
     assert lg.rebuild(j, 203).template == "mono"
 
 

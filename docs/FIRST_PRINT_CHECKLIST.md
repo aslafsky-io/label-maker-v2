@@ -67,7 +67,7 @@ Check each label:
 - [ ] **Ink:** the red diamonds are fully visible (no black box).
 - [ ] **S/N and date strokes** look as even and as heavy as the printed static text beside them (for example "IO-001-039C" next to the S/N). The app draws the values with the IO kit font, which has no hinting; the template text does. If the values look thinner or patchier, tell me.
 - [ ] The **6 pt address** (3455 Commercial Ave ...) is legible.
-- [ ] The **QR code** scans on a phone and opens https://impossible-objects.com/.
+- [ ] The **QR code** scans on a phone (and on any handheld scanner you use) and shows that label's information as text, for example `{"Product Name":"CBAM Carbon Fiber","S/N":"FR-5001-1600","Batch":"A4-07-01","Roll ID":"Engineering",...}`. The code is denser than the old website QR (Carbon Fiber modules are 3 dots, 0.25 mm), so hold the phone close; if it is slow or won't read, tell me.
 - [ ] Text is crisp and fully black (no grey or speckled areas); the rules under headings are solid.
 - [ ] The label lands in the same place on the roll each time (print a second one to compare).
 
@@ -80,7 +80,7 @@ Do one run the way an operator would, start to finish, without help:
 1. Pick the label type.
 2. Type the starting S/N.
 3. Set the number of S/Ns (for example 3) and labels per S/N (for example 2).
-4. Pick the manufacture date from the calendar (Ink, PEEK) or type Batch and Roll ID (Carbon Fiber).
+4. Pick the manufacture date from the calendar (Ink, PEEK), or (Carbon Fiber) type the Batch in its three boxes and a Roll ID for each S/N.
 5. **GENERATE**, then step through the preview with NEXT S/N, and try **SHOW PRINT LAYER ONLY**.
 6. **PRINT**, read the confirm dialog, **PRINT**.
 7. Check the labels come out in order: S/N 1, S/N 1, S/N 2, S/N 2, S/N 3, S/N 3.

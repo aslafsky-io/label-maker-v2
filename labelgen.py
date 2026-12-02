@@ -5,7 +5,7 @@ produces print-layer pages for the Zebra ZD421t (300 dpi, ZD4A043) plus COLOR pa
 DECISIONS.md section 2 is the spec; per-type numbers live in label_config.py.
 
 CLI example:
-    python labelgen.py --type cf --start FR-5001-1600 --serials 3 --per 2 --batch A4-07-01 --roll Engineering
+    python labelgen.py --type cf --start 5001 --serials 3 --per 2 --batch A4-07-01 --roll R-101 R-102 R-103
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from PIL import Image
 
 import label_config as cfg
 
-DYNAMIC_QR = False  # per-label QR content; see qr_payload() and DECISIONS.md 2.7
+DYNAMIC_QR = True  # per-S/N JSON QR (DECISIONS 16); False puts the template's website QR back
 DEFAULT_DPI = cfg.PRINTER_DPI  # 300; any whole dpi 100-600 can be passed to build()
 
 
@@ -33,9 +33,10 @@ DEFAULT_DPI = cfg.PRINTER_DPI  # 300; any whole dpi 100-600 can be passed to bui
 class FieldError(ValueError):
     """Bad input for one field. .field is the field key ("serial", "batch", ...), for the UI."""
 
-    def __init__(self, field_key, message):
+    def __init__(self, field_key, message, index=None):
         super().__init__(message)
         self.field = field_key
+        self.index = index  # which Roll ID row (0-based) when field == "roll_id", else None
 
 
 def resource_path(rel):
@@ -201,27 +202,58 @@ def format_date(d):
     return f"{d.month}/{d.day}/{d.year}"
 
 
-def clean_free_text(field_key, label, text):
+def clean_batch(text):
+    """Batch = three pairs of letters or digits, "A4-07-01", always in capitals (DECISIONS 16).
+    Accepts "a4-07-01", "A4 07 01" or "A40701"; returns "A4-07-01". Raises FieldError("batch")."""
+    n, k = cfg.BATCH_PARTS, cfg.BATCH_PART_LEN
+    if text is None or not str(text).strip(" -"):
+        raise FieldError("batch", "Enter the Batch.")
+    s = re.sub(r"[\s-]+", "", str(text)).upper()
+    if not re.fullmatch(f"[A-Z0-9]{{{n * k}}}", s):
+        raise FieldError("batch", f"Batch is {n} pairs of letters or digits, for example A4-07-01.")
+    return "-".join(s[i:i + k] for i in range(0, n * k, k))
+
+
+def clean_free_text(field_key, label, text, index=None):
     if text is None or not str(text).strip():
-        raise FieldError(field_key, f"Enter the {label}.")
+        raise FieldError(field_key, f"Enter the {label}.", index)
     t = str(text).strip()
     if len(t) > cfg.FREE_TEXT_MAX_CHARS:
         raise FieldError(field_key, f"{label} can be at most {cfg.FREE_TEXT_MAX_CHARS} characters "
-                                    f"(this is {len(t)}).")
+                                    f"(this is {len(t)}).", index)
     bad = missing_glyphs(t)
     if bad:
         names = ", ".join(repr(c) if c.isprintable() else f"U+{ord(c):04X}" for c in bad)
-        raise FieldError(field_key, f"The label font can't print {names}. Please remove or replace it.")
+        raise FieldError(field_key, f"The label font can't print {names}. Please remove or replace it.", index)
     return t
 
 
-# ---------------------------------------------------------------- QR
-def qr_payload(type_key, fields):
-    """Hook for per-label QR content. Returns None (static template QR) while DYNAMIC_QR is False.
+def roll_id_list(roll_id, count):
+    """Roll IDs, one per S/N (DECISIONS 16). A list or tuple must have exactly count entries; a
+    single string is used for every S/N (CLI and tests). Raises FieldError("roll_id")."""
+    if isinstance(roll_id, (list, tuple)):
+        if len(roll_id) != count:
+            raise FieldError("roll_id", f"Enter one Roll ID for each S/N ({count}); got {len(roll_id)}.")
+        return list(roll_id)
+    return [roll_id] * count
 
-    To enable: return a string built from fields (e.g. a URL with the S/N) and set DYNAMIC_QR = True.
-    """
-    return None
+
+# ---------------------------------------------------------------- QR
+def qr_data(type_key, values):
+    """The label's main information as an ordered dict keyed by the label's own headings (DECISIONS 16):
+    the product name, every field above "Details" with this S/N's values, and the fixed values
+    printed on the template. Nothing from Details or below."""
+    return {key: (values[fkey] if fkey else fixed) for key, fkey, fixed in label_type(type_key).qr_info}
+
+
+def qr_payload(type_key, values):
+    """QR text for one S/N: compact JSON (no spaces; ASCII only, so every scanner reads it the same)."""
+    return json.dumps(qr_data(type_key, values), separators=(",", ":"), ensure_ascii=True)
+
+
+def qr_min_dots(dpi):
+    """Fewest printer dots per QR module at this dpi (cfg.QR_MIN_MODULE_MM, with 1 % tolerance)."""
+    return max(1, math.ceil(cfg.QR_MIN_MODULE_MM * 0.99 * dpi / 25.4))
 
 
 def encode_qr(payload):
@@ -261,9 +293,9 @@ def _qr_for(type_key, values, dpi):
         if payload is not None:
             matrix = encode_qr(payload)
     n, left, top = qr_placement(len(matrix), dpi)
-    if n < cfg.QR_MIN_DOTS_PER_MODULE:
+    if n < qr_min_dots(dpi):
         raise ValueError(f"The QR content is too long: it needs {len(matrix)} x {len(matrix)} modules, which "
-                         f"leaves only {n} printer dots per module (minimum {cfg.QR_MIN_DOTS_PER_MODULE}). "
+                         f"leaves only {n} printer dots per module at {dpi} dpi (minimum {qr_min_dots(dpi)}). "
                          f"Shorten the QR content.")
     return matrix, n, left, top
 
@@ -390,9 +422,11 @@ class LabelJob:
 
 
 def validate(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch=None, roll_id=None):
-    """Check every input without rendering. Returns (serials, values_without_serial, warnings).
+    """Check every input without rendering. Returns (serials, values, warnings): values is one dict
+    per S/N with every field, serial included. roll_id is a list with one Roll ID per S/N, or one
+    string used for all of them.
 
-    Raises FieldError (a ValueError) naming the field for the first problem found.
+    Raises FieldError (a ValueError) naming the field (and the Roll ID row) for the first problem found.
     """
     lt = label_type(type_key)
     serials, warnings = serial_range(type_key, start, serial_count)
@@ -405,18 +439,29 @@ def validate(type_key, start, serial_count=1, labels_per_serial=1, date=None, ba
             raise FieldError("date", "Pick a manufacture date.")
         values["date"] = format_date(date)
     if "batch" in lt.field_keys:
-        values["batch"] = clean_free_text("batch", "Batch", batch)
+        values["batch"] = clean_batch(batch)
+    rolls = [None] * len(serials)
     if "roll_id" in lt.field_keys:
-        values["roll_id"] = clean_free_text("roll_id", "Roll ID", roll_id)
+        rolls = [clean_free_text("roll_id", "Roll ID", r, i)
+                 for i, r in enumerate(roll_id_list(roll_id, len(serials)))]
     # Fit check on every field, longest S/N included (block only, DECISIONS 2.2).
-    for key, text in list(values.items()) + [("serial", max(serials, key=lambda s: layout(s)[1]))]:
+    checks = [(k, t, None) for k, t in values.items()]
+    checks.append(("serial", max(serials, key=lambda s: layout(s)[1]), None))
+    checks += [("roll_id", r, i) for i, r in enumerate(rolls) if r is not None]
+    for key, text, index in checks:
         bad = missing_glyphs(text)
         if bad:
-            raise FieldError(key, f"The label font can't print {', '.join(map(repr, bad))}.")
+            raise FieldError(key, f"The label font can't print {', '.join(map(repr, bad))}.", index)
         r = fit_check(type_key, key, text)
         if not r.fits:
-            raise FieldError(key, r.message)
-    return serials, values, warnings
+            raise FieldError(key, r.message, index)
+    per_serial = []
+    for serial, roll in zip(serials, rolls):
+        v = dict(values, serial=serial)
+        if roll is not None:
+            v["roll_id"] = roll
+        per_serial.append(v)
+    return serials, per_serial, warnings
 
 
 def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch=None, roll_id=None,
@@ -425,14 +470,13 @@ def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch
     lt = label_type(type_key)
     if isinstance(dpi, bool) or not isinstance(dpi, int) or not 100 <= dpi <= 600:
         raise ValueError("dpi must be a whole number from 100 to 600.")
-    serials, values, warnings = validate(type_key, start, serial_count, labels_per_serial, date, batch, roll_id)
+    serials, per_serial, warnings = validate(type_key, start, serial_count, labels_per_serial, date, batch, roll_id)
     tpl, print_idx, color_idx = template_pages(type_key, template)
     print_doc, color_doc = fitz.open(), fitz.open()
     items, dots = [], None
-    for serial in serials:
-        v = dict(values, serial=serial)
+    for serial, v in zip(serials, per_serial):
         qr = _qr_for(type_key, v, dpi)
-        dots = qr[1]
+        dots = qr[1] if dots is None else min(dots, qr[1])  # the smallest module in the job
         print_doc.insert_pdf(tpl, from_page=print_idx, to_page=print_idx)
         color_doc.insert_pdf(tpl, from_page=color_idx, to_page=color_idx)
         pp, cp = print_doc[-1], color_doc[-1]
@@ -442,7 +486,8 @@ def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch
         _fill_page(cp, lt, v, qr + (dpi,), cfg.TEXT_CMYK_COLOR)
         items.append(LabelItem(serial, labels_per_serial, v, pp.number, (print_doc, color_doc)))
     params = dict(type_key=type_key, start=start, serial_count=serial_count, labels_per_serial=labels_per_serial,
-                  date=date, batch=batch, roll_id=roll_id, template=template)
+                  date=date, batch=batch, template=template,
+                  roll_id=list(roll_id) if isinstance(roll_id, (list, tuple)) else roll_id)
     return LabelJob(type_key, dpi, items, warnings, dots, (print_doc, color_doc), params=params, template=template)
 
 
@@ -551,8 +596,8 @@ def main(argv=None):
     p.add_argument("--serials", type=int, default=1, help=f"number of S/Ns (1-{cfg.MAX_SERIALS})")
     p.add_argument("--per", type=int, default=1, help=f"labels per S/N (1-{cfg.MAX_LABELS_PER_SERIAL})")
     p.add_argument("--date", help="manufacture date YYYY-MM-DD (Ink, PEEK); default today")
-    p.add_argument("--batch", help="Batch (Carbon Fiber)")
-    p.add_argument("--roll", help="Roll ID (Carbon Fiber)")
+    p.add_argument("--batch", help="Batch (Carbon Fiber): three pairs, e.g. A4-07-01")
+    p.add_argument("--roll", nargs="+", help="Roll ID (Carbon Fiber): one per S/N, or one for all of them")
     p.add_argument("--artwork", action="store_true", help="write the COLOR version instead of the print layer")
     p.add_argument("--template", choices=cfg.TEMPLATE_VARIANTS, default="color",
                    help="color = pre-printed roll (default); mono = plain labels, whole label printed")
@@ -564,7 +609,8 @@ def main(argv=None):
     except ValueError:
         p.error("--date must look like 2026-06-18")
     try:
-        job = build(a.type, a.start, a.serials, a.per, date=date, batch=a.batch, roll_id=a.roll, dpi=a.dpi,
+        roll = a.roll[0] if a.roll and len(a.roll) == 1 else a.roll
+        job = build(a.type, a.start, a.serials, a.per, date=date, batch=a.batch, roll_id=roll, dpi=a.dpi,
                     template=a.template)
     except ValueError as e:
         field_key = getattr(e, "field", None)

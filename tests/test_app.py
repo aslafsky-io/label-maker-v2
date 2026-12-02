@@ -109,25 +109,110 @@ def test_inline_errors_under_fields(a):
     assert a.serial_msg.kind == "error" and "start with IS" in a.serial_msg.cget("text")
     assert str(a.serial_msg.cget("style")) == "FieldError.TLabel"
     a._apply_type("cf")
+    a._placeholder_clear()
     a.serial_var.set("FR-5001-1600")
-    a.batch_var.set("A4-07-01")
-    a.roll_var.set("Engineering trial roll for customer XYZ")
+    a.set_batch("A4-07-01")
+    a.set_roll_ids(["Engineering trial roll for customer XYZ"])
     pump(a)
-    assert a.roll_msg.cget("text") == "Too long to fit on the label. Shorten by about 14 characters."
+    assert a.roll_msg.cget("text") == "Roll ID: Too long to fit on the label. Shorten by about 14 characters."
     assert str(a.generate_btn.cget("state")) == "disabled"
-    a.roll_var.set("Roll ✓")
+    a.set_roll_ids(["Roll ✓"])
     pump(a)
     assert "can't print" in a.roll_msg.cget("text")
+    # with several S/Ns the message names the S/N whose Roll ID is wrong
+    a.count_var.set("3")
+    a.set_roll_ids(["R-1", "Roll ✓", "R-3"])
+    pump(a)
+    assert a.roll_msg.cget("text").startswith("Roll ID for FR-5002-1600: The label font can't print")
 
 
 def test_free_text_cap_in_widget(a):
     a._apply_type("cf")
     pump(a)
-    a.batch_var.set("")
-    a.batch_entry.insert(0, "x" * 40)
-    a.batch_entry.insert("end", "y")  # 41st character is refused by the validatecommand
+    e = a.roll_entries[0]
+    e.insert(0, "x" * 40)
+    e.insert("end", "y")  # 41st character is refused by the validatecommand
     pump(a)
-    assert len(a.batch_var.get()) == 40
+    assert len(a.roll_ids()[0]) == 40
+
+
+# ---------------------------------------------------------------- batch boxes, roll ID rows (DECISIONS 16)
+def test_batch_boxes_capitals_and_auto_advance(a):
+    a._apply_type("cf")
+    pump(a)
+    assert len(a.batch_entries) == 3
+    type_into(a, a.batch_entries[0], "a4")
+    assert a.batch_vars[0].get() == "A4"  # always capitals
+    assert a.focus_get() is a.batch_entries[1]  # on to the next box after two characters
+    for ch in "07x1":  # "x" lands in the third box as "X"
+        a.focus_get().event_generate("<KeyPress>", keysym=ch)
+        pump(a, 0.05)
+    pump(a, 0.1)
+    assert a.batch_text() == "A4-07-X1"
+    assert a.focus_get() is a.batch_entries[2]  # the last box keeps focus
+    a.batch_entries[2].event_generate("<KeyPress>", keysym="2")  # a third character is refused
+    pump(a, 0.1)
+    assert a.batch_vars[2].get() == "X1"
+    # only letters and digits
+    a.batch_vars[2].set("")
+    type_into(a, a.batch_entries[2], "-")
+    assert a.batch_vars[2].get() == ""
+    # Backspace in an empty box goes back to the previous one
+    a.batch_entries[2].event_generate("<BackSpace>")
+    pump(a, 0.1)
+    assert a.focus_get() is a.batch_entries[1]
+    # pasting a whole batch fills the boxes
+    a.set_batch("")
+    a.clipboard_clear()
+    a.clipboard_append("b1-02-03")
+    a.batch_entries[0].focus_force()
+    pump(a, 0.05)
+    a.batch_entries[0].event_generate("<<Paste>>")
+    pump(a, 0.1)
+    assert a.batch_text() == "B1-02-03"
+
+
+def test_batch_errors_wait_until_focus_leaves_the_boxes(a):
+    a._apply_type("cf")
+    pump(a)
+    type_into(a, a.batch_entries[0], "A4")
+    assert a.focus_get() is a.batch_entries[1]
+    assert a.batch_msg.kind != "error"  # moving box to box is not leaving the field
+    a.type_box.focus_force()
+    pump(a, 0.2)
+    assert a.batch_msg.kind == "error" and "3 pairs" in a.batch_msg.cget("text")
+
+
+def test_roll_id_row_per_serial(a):
+    a._apply_type("cf")
+    pump(a)
+    assert len(a.roll_entries) == 1
+    a._placeholder_clear()
+    a.serial_var.set("5001")
+    a.count_var.set("4")
+    pump(a)
+    assert len(a.roll_entries) == 4
+    assert [lbl.cget("text") for _, lbl, _ in a.roll_rows] == [f"FR-{n}-1600" for n in range(5001, 5005)]
+    a.set_batch("A4-07-01")
+    a.set_roll_ids(["R-1", "R-2", "R-3"])
+    pump(a)
+    assert str(a.generate_btn.cget("state")) == "disabled"  # the fourth Roll ID is missing
+    a.set_roll_ids(["R-1", "R-2", "R-3", "R-4"])
+    pump(a)
+    assert str(a.generate_btn.cget("state")) == "normal"
+    a.generate()
+    wait_job(a)
+    assert [i.values["roll_id"] for i in a.job.items] == ["R-1", "R-2", "R-3", "R-4"]
+    # fewer S/Ns drops rows; more brings back what was typed
+    a.count_var.set("2")
+    pump(a)
+    assert len(a.roll_entries) == 2 and a.roll_ids() == ["R-1", "R-2"]
+    a.count_var.set("3")
+    pump(a)
+    assert a.roll_ids() == ["R-1", "R-2", "R-3"]
+    a.serial_var.set("7000")
+    pump(a)
+    assert a.roll_rows[2][1].cget("text") == "FR-7002-1600"  # the labels follow the S/Ns
 
 
 def test_warning_strip_for_rollover(a):
@@ -414,8 +499,8 @@ def test_cf_serial_box_takes_only_the_digits(a):
     a._placeholder_clear()
     a.serial_var.set("5001")
     a.count_var.set("2")
-    a.batch_var.set("A4-07-01")
-    a.roll_var.set("Engineering")
+    a.set_batch("A4-07-01")
+    a.set_roll_ids(["Engineering", "R-2"])
     pump(a)
     assert a.serial_msg.cget("text") == "FR-5001-1600 to FR-5002-1600"
     assert str(a.generate_btn.cget("state")) == "normal"
@@ -466,6 +551,14 @@ def test_template_buttons(a, monkeypatch):
 
 
 # ---------------------------------------------------------------- field memory (DECISIONS 12)
+def test_old_settings_single_roll_id_loads():
+    # settings.json from before DECISIONS 16 had one "roll" string; it becomes the first Roll ID row
+    clean = appmod.Settings._clean_fields({"cf": {"start": "5001", "batch": "A4-07-01", "roll": "Engineering"}})
+    assert clean["cf"]["rolls"] == ["Engineering"] and "roll" not in clean["cf"]
+    bad = appmod.Settings._clean_fields({"cf": {"rolls": ["ok", 5, "x" * 41], "batch": 7}})
+    assert bad["cf"] == {"rolls": ["ok"]}
+
+
 def test_first_run_fields_blank(a):
     assert a.settings["fields"] == {}
     for key in ("ink", "peek", "cf"):
@@ -473,7 +566,7 @@ def test_first_run_fields_blank(a):
         pump(a, 0.05)
         assert a.serial_text() == "" and a._placeholder_on
         assert a.count_var.get() == "1" and a.per_var.get() == "1"
-    assert a.batch_var.get() == "" and a.roll_var.get() == ""
+    assert a.batch_text() == "" and a.roll_ids() == [""]
     assert a.roll_msg.kind != "error" and a.batch_msg.kind != "error"  # blank is not shouted at
     assert a.date == dt.date.today()
 
@@ -491,8 +584,8 @@ def test_fields_remembered_per_type_and_across_restart(a, monkeypatch):
     a.serial_var.set("5001")
     a.count_var.set("4")
     a.per_var.set("5")
-    a.batch_var.set("A4-07-01")
-    a.roll_var.set("Engineering")
+    a.set_batch("A4-07-01")
+    a.set_roll_ids(["Engineering", "R-2", "R-3", "R-4"])
     a._apply_type("ink")
     assert (a.serial_text(), a.count_var.get(), a.per_var.get()) == ("IS-4095", "3", "2")
     a._apply_type("cf")
@@ -500,13 +593,14 @@ def test_fields_remembered_per_type_and_across_restart(a, monkeypatch):
     with open(a.settings.path, encoding="utf-8") as fh:
         saved = json.load(fh)
     assert saved["fields"]["cf"] == {"start": "5001", "count": "4", "per": "5", "batch": "A4-07-01",
-                                     "roll": "Engineering"}
+                                     "rolls": ["Engineering", "R-2", "R-3", "R-4"]}
     assert "date" not in json.dumps(saved["fields"])
     b = appmod.App()  # same settings folder: a restart
     try:
         pump(b, 0.4)
         assert b.type_key == "cf"
-        assert (b.serial_text(), b.count_var.get(), b.per_var.get(), b.batch_var.get(), b.roll_var.get()) ==             ("5001", "4", "5", "A4-07-01", "Engineering")
+        assert (b.serial_text(), b.count_var.get(), b.per_var.get(), b.batch_text(), b.roll_ids()) == \
+            ("5001", "4", "5", "A4-07-01", ["Engineering", "R-2", "R-3", "R-4"])
         assert b.date == dt.date.today()  # never remembered
         assert b.serial_msg.cget("text") == "FR-5001-1600 to FR-5004-1600"
         assert str(b.generate_btn.cget("state")) == "normal"
