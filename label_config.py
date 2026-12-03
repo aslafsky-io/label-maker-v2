@@ -66,8 +66,24 @@ class LabelType:
     serial_prefix: str
     serial_format: str          # "simple" = PREFIX-NNNN, "cf" = PREFIX-NNNN-SSSS
     serial_suffix: str = ""     # fixed suffix: the operator types only the number (DECISIONS 10)
-    mono_page: int = -1         # page index in MONO_TEMPLATE_PDF (DECISIONS 11)
+    mono_page: int = -1         # page index in mono_pdf (DECISIONS 11)
     fields: tuple = field(default_factory=tuple)
+    # --- added for the CBAM 2 Ink labels (DECISIONS 19) ---
+    mono_pdf: str = MONO_TEMPLATE_PDF  # the monochrome template file this type's mono_page is in
+    serial_sep: str = "-"       # between prefix and number: "IS-4095"; "" gives "BC001"
+    serial_digits: int = 4      # zero-padded width of the number
+    serial_max: int = 99999     # highest number; past 10**digits - 1 prints wider with a warning
+    serial_affix: bool = False  # show the fixed prefix (and suffix) beside the box; type only digits
+    id_name: str = "S/N"        # what the numbered field is called in the window and messages
+    id_plural: str = "S/Ns"
+    labels_per_id: int = 0      # 0 = the operator chooses labels per ID; n = always n (field hidden)
+    ghs_text: bool = False      # engine prints PLACE GHS STICKER HERE (mono page only; the CBAM 2
+                                # templates carry it themselves)
+
+    @property
+    def mono_only(self):
+        """No colour (pre-printed roll) version: printed only on plain labels."""
+        return self.color_page < 0
     # QR content (DECISIONS 16), in label order: (JSON key, field key or None, fixed value). A field
     # key takes that S/N's value; None takes the fixed text printed on the template. Everything under
     # "Details" stays off the QR. Keys are the label's own headings.
@@ -94,7 +110,7 @@ _BOTTOM_BASELINE = 138.737
 LABEL_TYPES = {
     "ink": LabelType(
         key="ink", name="Ink", file_tag="Ink", color_page=2, print_page=3, mono_page=1,
-        serial_prefix="IS", serial_format="simple",
+        serial_prefix="IS", serial_format="simple", ghs_text=True,
         fields=(
             FieldSpec("serial", "S/N", "IS-4095", (148.50, _TOP_BASELINE), _RIGHT_TOP),
             FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
@@ -123,4 +139,44 @@ LABEL_TYPES = {
         qr_info=(("Product Name", None, "CBAM Carbon Fiber"), ("S/N", "serial", None), ("Batch", "batch", None),
                  ("Roll ID", "roll_id", None), ("Grammage", None, "17 g/m2"),
                  ("Dimensions", None, "0.513 W x 1600 L (m)"), ("Type", None, "Non-Woven Veil"))),
+    # CBAM 2 Ink (Adam, 3 Dec 2026; DECISIONS 19): monochrome only, one single-page PDF each. Same
+    # field places, frames, rules and QR as the CBAM 25 Ink label; the templates print the grey
+    # "PLACE GHS STICKER HERE" themselves.
+    "ink2_int": LabelType(
+        key="ink2_int", name="CBAM 2 Ink (internal)", file_tag="Ink-CBAM2-Internal",
+        color_page=-1, print_page=-1, mono_page=0, mono_pdf="assets/Internal CBAM 2 Ink.pdf",
+        serial_prefix="BC", serial_format="simple", serial_sep="", serial_digits=3, serial_max=999,
+        serial_affix=True, id_name="Bag ID", id_plural="ink bags", labels_per_id=1,
+        fields=(
+            FieldSpec("serial", "Bag ID", "BC001", (148.50, _TOP_BASELINE), _RIGHT_TOP),
+            FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
+        ),
+        qr_info=(("Product Name", None, "CBAM 2 INK"), ("Bag ID", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "IN-2058-1"),
+                 ("Ink Volume", None, "1 L"))),
+    "ink2_ext": LabelType(
+        key="ink2_ext", name="CBAM 2 Ink (external)", file_tag="Ink-CBAM2-External",
+        color_page=-1, print_page=-1, mono_page=0, mono_pdf="assets/External CBAM 2 Ink.pdf",
+        serial_prefix="IS", serial_format="simple", serial_affix=True,
+        id_name="Ink Mix ID", id_plural="Ink Mix IDs",
+        fields=(
+            FieldSpec("serial", "Ink Mix", "IS-0001", (148.50, _TOP_BASELINE), _RIGHT_TOP),
+            FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
+        ),
+        qr_info=(("Product Name", None, "CBAM 2 INK"), ("Ink Mix", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "IN-2058-1"),
+                 ("Ink Volume", None, "1 L"))),
 }
+
+# "PLACE GHS STICKER HERE" (Adam, 3 Dec 2026; DECISIONS 19): on monochrome Ink labels, in grey. The
+# CBAM 2 templates have it; on monochrome CBAM 25 the engine draws it the same way: kit Montserrat
+# Regular 12 pt, colour #5d5e5f, each line centred where the CBAM 2 templates centre it.
+GHS_LINES = ("PLACE GHS", "STICKER HERE")
+GHS_BASELINES = (352.408, 366.808)
+GHS_CENTRE_X = 79.0            # centre of both lines on the CBAM 2 templates (pt)
+GHS_SIZE_PT = 12.0
+GHS_RGB = (0x5d / 255, 0x5e / 255, 0x5f / 255)
+# The Zebra prints only black dots, so grey is printed as an even 50 % dot pattern inside this area
+# (vector greys between GHS_GREY_LUM, never the black box or anything near-black).
+GHS_RECT = (28.0, 336.0, 130.0, 376.0)
+GHS_GREY_LUM = (70, 200)

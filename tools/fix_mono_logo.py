@@ -6,8 +6,10 @@ along the canvas edge and the logo looks cut off (DECISIONS 13). This replaces t
 three pages, with Adam's original artwork at 1444 x 1444 px: same shape, same dark grey, same
 position and size (the placement and clip in the page content are untouched).
 
-Run from the project root:  .venv\\Scripts\\python tools\\fix_mono_logo.py
-Safe to run again: it only acts while the bug image is still the low-resolution one.
+Run from the project root:  .venv\\Scripts\\python tools\\fix_mono_logo.py [pdf ...]
+With no argument it fixes every monochrome template (DECISIONS 13, 19): monochrome-labels.pdf and
+the two CBAM 2 Ink labels. Safe to run again: it only acts while the bug image is still the
+low-resolution one.
 """
 import hashlib
 import os
@@ -16,7 +18,8 @@ import sys
 import pymupdf as fitz
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PDF = os.path.join(ROOT, "assets", "monochrome-labels.pdf")
+PDFS = [os.path.join(ROOT, "assets", n) for n in
+        ("monochrome-labels.pdf", "Internal CBAM 2 Ink.pdf", "External CBAM 2 Ink.pdf")]
 ART = os.path.join(ROOT, "assets", "HI RES - io_logo - color match.png")
 BUG_RECT = (18.35, 393.2, 42.31, 417.16)  # where the bug sits on every monochrome page (pt)
 
@@ -30,10 +33,17 @@ def bug_image(page):
 
 
 def main():
+    for pdf in sys.argv[1:] or PDFS:
+        fix(os.path.abspath(pdf))
+
+
+def fix(PDF):
+    print(f"--- {os.path.basename(PDF)}")
     doc = fitz.open(PDF)
     im = bug_image(doc[0])
     if im is None:
-        sys.exit("No logo image at the expected position; nothing changed.")
+        print("No logo image at the expected position; nothing changed.")
+        return
     if im[2] >= 1000:
         print(f"Already full resolution ({im[2]} x {im[3]} px); nothing to do.")
         return

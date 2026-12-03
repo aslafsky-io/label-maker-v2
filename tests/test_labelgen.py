@@ -313,6 +313,12 @@ def test_qr_area_is_the_enlarged_box_and_clear():
             assert not [d for d in p.get_drawings() if d["rect"].intersects(area) and not old.contains(d["rect"])]
             assert not [b for b in p.get_text("blocks") if fitz.Rect(b[:4]).intersects(area)]
             assert not [r for im in p.get_images(full=True) for r in p.get_image_rects(im[0]) if r.intersects(area)]
+    for key in ("ink2_int", "ink2_ext"):  # CBAM 2 Ink, DECISIONS 19
+        doc, idx, _ = lg.template_pages(key, "mono")
+        p = doc[idx]
+        assert not [d for d in p.get_drawings() if d["rect"].intersects(area) and not old.contains(d["rect"])]
+        assert not [b for b in p.get_text("blocks") if fitz.Rect(b[:4]).intersects(area)]
+        assert not [r for im in p.get_images(full=True) for r in p.get_image_rects(im[0]) if r.intersects(area)]
 
 
 QR_EXPECTED = {
@@ -508,7 +514,126 @@ def test_cli_mono(tmp_path):
 def test_mono_logo_is_full_resolution():
     # DECISIONS 13: InDesign's export downsampled the outline logo to 100 px and its round edges
     # flattened against the canvas; tools/fix_mono_logo.py puts the 1444 px artwork back.
-    doc = lg._template("mono")
-    for page in doc:
-        sizes = sorted(im[2] for im in page.get_images(full=True))
-        assert sizes[-1] >= 1000, f"page {page.number}: logo is only {sizes[-1]} px; run tools/fix_mono_logo.py"
+    for doc in (lg._template("mono"), lg._pdf(cfg.LABEL_TYPES["ink2_int"].mono_pdf),
+                lg._pdf(cfg.LABEL_TYPES["ink2_ext"].mono_pdf)):
+        for page in doc:
+            sizes = sorted(im[2] for im in page.get_images(full=True))
+            assert sizes[-1] >= 1000, f"page {page.number}: logo is only {sizes[-1]} px; run tools/fix_mono_logo.py"
+
+
+# ---------------------------------------------------------------- CBAM 2 Ink (DECISIONS 19)
+def test_cbam2_internal_bag_ids_count_up_one_label_each():
+    job = lg.build("ink2_int", "7", serial_count=3, date=D, template="mono")
+    assert [i.serial for i in job.items] == ["BC007", "BC008", "BC009"]
+    assert all(i.copies == 1 for i in job.items) and job.total_labels == 3
+    assert lg.serial_range("ink2_int", "BC010", 2)[0] == ["BC010", "BC011"]  # with the prefix also fine
+    assert lg.serial_range("ink2_int", "998", 2)[0] == ["BC998", "BC999"]
+    with pytest.raises(lg.FieldError, match="past 999"):
+        lg.serial_range("ink2_int", "999", 2)
+    with pytest.raises(lg.FieldError, match="always 1 per Bag ID"):
+        lg.validate("ink2_int", "001", 1, 2, date=D)
+    with pytest.raises(lg.FieldError, match="Type the 3 digits, for example 001 .it prints as BC001."):
+        lg.parse_serial("ink2_int", "abc")
+    with pytest.raises(lg.FieldError, match="Bag IDs start with BC"):
+        lg.parse_serial("ink2_int", "IS-001")
+
+
+def test_cbam2_external_ink_mix_ids_and_labels_per_id():
+    job = lg.build("ink2_ext", "0001", serial_count=2, labels_per_serial=3, date=D, template="mono")
+    assert [i.serial for i in job.items] == ["IS-0001", "IS-0002"] and job.total_labels == 6
+    assert lg.serial_range("ink2_ext", "IS-0012", 1)[0] == ["IS-0012"]
+    assert lg.serial_range("ink2_ext", "12", 1)[0] == ["IS-0012"]
+    with pytest.raises(lg.FieldError, match="Number of Ink Mix IDs"):
+        lg.validate("ink2_ext", "0001", 0, 1, date=D)
+
+
+@pytest.mark.parametrize("key", ["ink2_int", "ink2_ext"])
+def test_cbam2_is_monochrome_only(key):
+    with pytest.raises(ValueError, match="monochrome only"):
+        lg.build(key, "1", date=D, template="color")
+    doc, pi, ci = lg.template_pages(key, "mono")
+    assert len(doc) == 1 and pi == ci == 0
+
+
+CBAM2_QR = {
+    "ink2_int": {"Product Name": "CBAM 2 INK", "Bag ID": "BC001", "Manufacture Date": "6/18/2026",
+                 "Product ID": "IN-2058-1", "Ink Volume": "1 L"},
+    "ink2_ext": {"Product Name": "CBAM 2 INK", "Ink Mix": "IS-0001", "Manufacture Date": "6/18/2026",
+                 "Product ID": "IN-2058-1", "Ink Volume": "1 L"},
+}
+
+
+@pytest.mark.parametrize("key", ["ink2_int", "ink2_ext"])
+def test_cbam2_fields_and_qr(key):
+    job = lg.build(key, "1", serial_count=2, date=D, template="mono")
+    for n, item in enumerate(job.items):
+        got = json.loads(decode_qr(lg.print_bitmap(item.print_page, 300), 300))
+        want = dict(CBAM2_QR[key])
+        idkey = list(want)[1]
+        want[idkey] = item.serial
+        assert got == want and list(got) == list(want)
+    # the placeholders are replaced, the values sit where the placeholders were
+    text = job.items[0].print_page.get_text()
+    assert "6/18/2026" in text and job.items[0].serial in text
+    other = "IS-0001" if key == "ink2_int" else "BC001"
+    assert other not in text
+    # every fixed QR value is printed on the template above "Details"
+    lt = cfg.LABEL_TYPES[key]
+    page = lg._pdf(lt.mono_pdf)[0]
+    blocks = page.get_text("blocks")
+    details_y = next(b[1] for b in blocks if b[4].strip() == "Details")
+    above = " ".join(b[4] for b in blocks if b[1] < details_y)
+    for json_key, fkey, fixed in lt.qr_info:
+        assert (fixed in above) if fkey is None else (fkey in lt.field_keys)
+        if json_key != "Product Name":
+            assert json_key in above
+
+
+def _ghs_region(bitmap_or_rgb, dpi):
+    s = dpi / 72
+    x0, y0, x1, y1 = (int(round(v * s)) for v in cfg.GHS_RECT)
+    return np.asarray(bitmap_or_rgb)[y0:y1, x0:x1]
+
+
+@pytest.mark.parametrize("dpi", [300, 203])
+def test_ghs_text_on_mono_ink_prints_grey(dpi):
+    # "PLACE GHS STICKER HERE" in lighter grey on every monochrome Ink label (CBAM 25 added by the
+    # engine, CBAM 2 from its template); grey prints as every other dot.
+    for key, start in (("ink", "IS-4095"), ("ink2_int", "1"), ("ink2_ext", "1")):
+        page = lg.build(key, start, date=D, template="mono", dpi=dpi).items[0].print_page
+        assert "PLACE GHS" in page.get_text() and "STICKER HERE" in page.get_text()
+        region = _ghs_region(lg.print_bitmap(page, dpi).convert("L"), dpi)
+        black = region < 128
+        assert black.sum() > 50
+        ys, xs = np.nonzero(black)
+        # dithered: no two black dots side by side (a checkerboard)
+        assert ((ys + xs) % 2 == 1).all() or ((ys + xs) % 2 == 0).all()
+
+
+def test_ghs_text_not_on_colour_or_other_labels():
+    page = lg.build("ink", "IS-4095", date=D, template="color").items[0].print_page
+    assert "PLACE GHS" not in page.get_text()
+    for key, a in (("peek", dict(start="PM-5087", date=D)), ("cf", PLACEHOLDER_ARGS["cf"])):
+        page = lg.build(key, template="mono", **a).items[0].print_page
+        assert "PLACE GHS" not in page.get_text()
+        # black art in the GHS area (the PEEK / CF box) is not thinned by the grey dither
+        rgb = lg.print_render_rgb(page, 300).astype(int)
+        lum = (rgb[..., 0] * 299 + rgb[..., 1] * 587 + rgb[..., 2] * 114) // 1000
+        want = lum >= lg.PRINT_THRESHOLD
+        assert (np.asarray(lg.print_bitmap(page, 300)) == want).all()
+
+
+def test_ghs_text_matches_the_cbam2_template():
+    # the engine's lines on CBAM 25 sit where the CBAM 2 template has them, same size and colour
+    eng = lg.build("ink", "IS-4095", date=D, template="mono").items[0].print_page
+    tpl = lg._pdf(cfg.LABEL_TYPES["ink2_int"].mono_pdf)[0]
+
+    def spans(p):
+        return sorted((round(s["bbox"][0], 0), round(s["origin"][1], 1), s["text"].strip(), round(s["size"], 1),
+                       "%06x" % s["color"])
+                      for b in p.get_text("dict")["blocks"] for l in b.get("lines", ()) for s in l["spans"]
+                      if s["text"].strip() in ("PLACE GHS", "STICKER HERE"))
+    e, t = spans(eng), spans(tpl)
+    assert [x[2:] for x in e] == [x[2:] for x in t]
+    for a, b in zip(e, t):
+        assert abs(a[0] - b[0]) <= 1 and abs(a[1] - b[1]) <= 0.2

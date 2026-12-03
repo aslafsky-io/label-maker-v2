@@ -915,3 +915,79 @@ Full pytest (165 pass), screenshots re-captured (`docs\screenshots`), .exe rebui
 - **Remembered entries:** a count above the new limits saved before the change (for example 50 S/Ns) is dropped when the settings load, so that field starts at 1 instead of showing an error.
 - Tests: the engine refuses 11 S/Ns and 7 labels per S/N; the threaded-build and threaded-save window tests now use the largest job (10 S/Ns, 10 x 6 = 60 pages); +1 window test (limits, typing check, old remembered counts dropped). 170 tests.
 - Verification for sections 17 and 18: full pytest (170 pass) and the .exe rebuilt (47.2 MB). Not run, at Adam's request (from now on he asks for it): screenshot re-capture and the .exe self-test. The images in `docs\screenshots` still show the smaller QR from section 16 and the old 100 / 10 limits.
+
+---
+
+## 19. CBAM 2 Ink labels and "PLACE GHS STICKER HERE" (Adam, 3 Dec 2026)
+
+### 19.1 Decisions (Adam)
+
+- Two new Ink labels from Adam: `assets\Internal CBAM 2 Ink.pdf` and `assets\External CBAM 2 Ink.pdf`. **Monochrome only** (there is no colour roll for them).
+- With LABEL TYPE = Ink, buttons **CBAM 25** (the original Ink label) and **CBAM 2**; with CBAM 2, a second row **INTERNAL** / **EXTERNAL**.
+- **Internal:** Bag ID and manufacture date. Bag ID is `BC` + 3 digits; the operator types the 3 digits of the first bag and the number of ink bags; **one label per bag**, the number going up by one each (BC001, BC002, ...).
+- **External:** Ink Mix ID and manufacture date. Ink Mix ID is `IS-` + 4 digits; the IDs **count up like S/Ns**: the first ID, the number of Ink Mix IDs and labels per Ink Mix ID.
+- **"PLACE GHS STICKER HERE"** in lighter grey on Ink labels: **monochrome only**. The colour CBAM 25 roll already has the GHS diamonds printed there, so nothing is added on colour.
+
+### 19.2 The templates
+
+- Each is one 288 x 432 pt page with the same 29 x 29 template QR (246 rects at `QR_BBOX`) and the same frame and lines as the monochrome CBAM 25 page. Field placeholders, right-aligned at x 148.5 pt like CBAM 25: `BC001` / `IS-0001` (baseline 104.152) and `6/18/2026` (138.737). Printed fixed values: title "CBAM 2 INK", Product ID "IN-2058-1", Ink Volume "1 L"; headings "Bag ID" (internal) and "Ink Mix" (external).
+- The enlarged QR area (section 17) is clear on both pages.
+- **Logo:** InDesign's export had downsampled the outline logo to 100 x 100 px again (section 13). `tools\fix_mono_logo.py` now fixes all three monochrome PDFs (or those given on the command line) and was run on both:
+  - Internal: sha256 39f5d94d... -> `b37f1321c37a0a23a065018872a524afd128803f1c7500f8c0e51f263716dcce` (188,130 bytes)
+  - External: sha256 e3ae9f06... -> `064a6263f7b28a35db6c2c46108283b5fed2d58b760d0b103580f2cb22cedab0` (222,299 bytes)
+- Both are bundled in the .exe (`label_maker.spec`).
+
+### 19.3 Engine
+
+- New label types `ink2_int` ("CBAM 2 Ink (internal)") and `ink2_ext` ("CBAM 2 Ink (external)") in `label_config.py`. New `LabelType` fields, all defaulting to the old behaviour: `mono_pdf` (its own template file), `serial_sep` / `serial_digits` / `serial_max` (BC + 3 digits up to 999 with no separator; IS- + 4 digits), `serial_affix` (the prefix is shown beside the box, only digits typed), `id_name` / `id_plural` ("Bag ID" / "ink bags", "Ink Mix ID" / "Ink Mix IDs"; "S/N" / "S/Ns" for the others), `labels_per_id` (internal: always 1) and `ghs_text`. `color_page = -1` marks a monochrome-only type: asking for colour is refused ("... labels are monochrome only: choose the MONOCHROME template.").
+- Typing: "7", "007" and "BC007" all start at BC007; "0012", "12" and "IS-0012" at IS-0012. A Bag ID run past 999 is refused ("These ink bags would go past 999 ..."); an Ink Mix ID past 9999 prints with 5 digits and a warning, like an S/N rollover.
+- Messages and captions name the ID: STARTING BAG ID, NUMBER OF INK BAGS, STARTING INK MIX ID, LABELS PER INK MIX ID, "Enter a starting Bag ID.", and so on.
+- **QR** (section 16, keys are the label headings): internal `{"Product Name":"CBAM 2 INK","Bag ID":"BC001","Manufacture Date":"6/18/2026","Product ID":"IN-2058-1","Ink Volume":"1 L"}`; external the same with `"Ink Mix":"IS-0001"`. At 300 dpi: internal 5 dots per module, external 4 (its JSON is 124 characters, one QR size up); 3 at 203 dpi.
+- **GHS text on monochrome CBAM 25:** `draw_ghs_text()` writes "PLACE GHS" / "STICKER HERE" in kit Montserrat Regular 12 pt, colour #5d5e5f, centred on x 79 pt, baselines 352.408 and 366.808 pt: the same place, size and colour as on the CBAM 2 templates (checked span by span in a test).
+- **Printing grey:** the Zebra prints only black dots, so a plain threshold would print the grey text solid black. Inside `GHS_RECT` (28-130 x 336-376 pt) `print_bitmap` prints mid-grey pixels (luminance 70 to 199) as a checkerboard, every other dot, so the words come out about half as dark. Darker art there (the PEEK and Carbon Fiber black box, luminance about 19) prints exactly as before (tested). Same at 203 dpi.
+
+### 19.4 Window
+
+- Under LABEL TYPE, for Ink: CBAM 25 | CBAM 2, and for CBAM 2 a second row INTERNAL | EXTERNAL (the same toggle buttons as the print template). The list still says "Ink"; choosing Ink goes back to the Ink label last used (`ink_variant` in settings.json). Each Ink label remembers its own entries (section 12).
+- `BC` / `IS-` shown beside the box, like Carbon Fiber's FR- and -1600; placeholders "e.g. 001" / "e.g. 0001".
+- Internal hides LABELS PER (always 1); the summary reads "3 ink bags = 3 labels".
+- CBAM 2 selects MONOCHROME and turns COLOR off, with the hint "CBAM 2 Ink (...) labels are monochrome only ...". The saved template choice is not changed, so the other labels go back to it.
+- PREVIOUS / NEXT and the preview line name the ID ("NEXT BAG ID >", "Bag ID 1 of 3"); the print confirmation row is "Bag ID" / "Ink Mix ID".
+
+### 19.5 Tests and verification
+
+- +10 engine tests (numbering, limits, refusals, monochrome only, fields and QR JSON decoded from the print bitmap, QR area clear, logo resolution, GHS text and dither at 300 and 203 dpi, nothing added on colour, PEEK or Carbon Fiber, GHS text matching the template), +3 window tests (buttons, captions, monochrome only, memory across a restart). The .exe self-test also builds both CBAM 2 labels and checks both PDFs are bundled. 183 tests (191 with the updater tests of section 20).
+- Run: the engine, window and printing test files (114 + 34 + 35 pass). Not run, at Adam's request: screenshot re-capture and the .exe self-test. The .exe has **not** been rebuilt with this change yet. Not printed on a Zebra: how light the dithered grey looks on the real printer is still to be seen at the first print.
+
+---
+
+## 20. Updates from a shared network folder (Adam, 3 Dec 2026)
+
+**Decision (Adam):** Adam asked for an "update from GitHub" button pulling the release tagged `latest`. The repository is private, so the app would have needed a GitHub token built into the .exe (anyone with the .exe could read it). Adam chose a **shared network folder** instead.
+
+- **Version:** `updater.APP_VERSION` (now **2.1.0**, the first build with updates). Raise it for every build put in the folder.
+- **The folder** holds `latest.json` (`version`, `file`, `sha256`, `size`, `published`) and one `IO Label Maker <version>.exe` per version. `tools\publish_update.py <folder>` copies `dist\IO Label Maker.exe` there and checks the copy. It writes `latest.json` last, in one step, so a label maker never sees a manifest pointing at a half-copied file. It refuses a version that is not newer than the one already there (`--force` overrides).
+- **In the app:**
+  - **UPDATES** sits at the top right. The dialog shows this version, the update folder (chosen with CHOOSE..., saved as `update_folder` in settings.json), CHECK NOW, and UPDATE when the folder has a newer version.
+  - About 1.5 s after start the app checks the folder off the Tk thread, since a share can be slow or unreachable. When the folder has a newer version, the button reads **UPDATE TO x.y.z** and the status line says so. A missing folder or a bad manifest is shown in the dialog only, never as a pop-up.
+- **Installing:**
+  1. Copy the new .exe next to the running one (`.exe.new`).
+  2. Check its size and SHA-256 against `latest.json`. On a mismatch nothing changes: "the update folder may still be being written to".
+  3. Rename the running .exe to `.exe.old`. Windows allows renaming a running program, not deleting it.
+  4. Move the new one into place. If that fails, the old one is put back.
+  5. Start it with `PYINSTALLER_RESET_ENVIRONMENT=1`, so the new process unpacks its own files instead of reusing this one's. Then close.
+  
+  The next start deletes the `.old` file.
+- **Not while busy:** UPDATES does nothing while labels are being built or printed.
+- **From source** (`python app.py`) nothing is replaced. The dialog says a newer version is available and keeps UPDATE off.
+- **Trust:** the SHA-256 in `latest.json` catches a broken or half-finished copy, not a deliberate swap. Anyone who can write to the folder can publish a build, so keep write access to the people who build the label maker.
+- **Tests:** `tests\test_updater.py`, 8 tests:
+  - version order
+  - refused manifests (path tricks, wrong types)
+  - publish, then check
+  - install swapping the files and keeping `.old`
+  - a mismatched copy changing nothing
+  - source never installing
+  - the header button showing an available update
+  - the dialog end to end (folder choice, errors, and a simulated .exe update with the restart stubbed out)
+- **Not verified yet:** a real update of the built .exe from a real network share. The first time, publish a test version, then update one PC while watching it. The share path is not set yet; Adam will give it.

@@ -24,15 +24,28 @@ import branding as b
 import label_config as cfg
 import labelgen as lg
 import theme
+import updater
 import zebra
 
 APPEARANCES = ("System", "Light", "Dark")
-TYPE_ORDER = ("ink", "peek", "cf")
+TYPE_ORDER = ("ink", "peek", "cf")  # the LABEL TYPE list
 TYPE_NAMES = {k: cfg.LABEL_TYPES[k].name for k in TYPE_ORDER}
+# Ink has three labels (DECISIONS 19): CBAM 25 (the original "ink") and CBAM 2, internal or external,
+# picked with buttons under LABEL TYPE. The list still says "Ink" for all three.
+INK_KEYS = ("ink", "ink2_int", "ink2_ext")
+ALL_TYPE_KEYS = TYPE_ORDER + INK_KEYS[1:]
+
+
+def base_type(key):
+    """The LABEL TYPE list entry for a label type key: every Ink label is "ink"."""
+    return "ink" if key in INK_KEYS else key
+
+
 # Placeholder in the S/N box. Carbon Fiber shows FR- and -1600 fixed beside the box, so only the
-# number is typed (DECISIONS 10).
-SERIAL_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001"}
-SERIAL_HINT_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001 (it prints as FR-5001-1600)"}
+# number is typed (DECISIONS 10); so do CBAM 2 ("BC", "IS-").
+SERIAL_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001", "ink2_int": "001", "ink2_ext": "0001"}
+SERIAL_HINT_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001 (it prints as FR-5001-1600)",
+                       "ink2_int": "001 (it prints as BC001)", "ink2_ext": "0001 (it prints as IS-0001)"}
 # Batch and Roll ID show only errors; the 40-character cap is enforced in the widget and the
 # width check explains itself ("Too long to fit ... Shorten by about N characters.").
 FIELD_HINTS = {"batch": "", "roll_id": ""}
@@ -107,7 +120,9 @@ def work_area():
 class Settings:
     """%APPDATA%\\IO Label Maker\\settings.json. Best effort: a bad or missing file never stops
     the app (TK rules 11)."""
-    DEFAULTS = {"appearance": "System", "label_type": "ink",
+    # label_type: any key in ALL_TYPE_KEYS; ink_variant: the Ink label last used (DECISIONS 19), so
+    # choosing Ink in the list goes back to it.
+    DEFAULTS = {"appearance": "System", "label_type": "ink", "ink_variant": "ink",
                 "output_dir": os.path.join(os.path.expanduser("~"), "Documents"),
                 "printer_dpi": cfg.PRINTER_DPI,
                 # Printer setup (Prompt 4, DECISIONS 7.4). printer_name "" = pick the Zebra or the Windows
@@ -117,6 +132,7 @@ class Settings:
                 # "cf": {..., "batch": "A4-07-01", "rolls": [one per S/N]}}. Empty on a new system; the
                 # date is never stored.
                 "fields": {},
+                "update_folder": "",  # shared folder with latest.json and new builds (DECISIONS 20)
                 "printer_name": "", "print_mode": "", "offset_x": 0, "offset_y": 0,
                 "rotate_180": False, "zpl_compression": "z64"}
 
@@ -134,8 +150,10 @@ class Settings:
             pass
         if self.data["appearance"] not in APPEARANCES:
             self.data["appearance"] = "System"
-        if self.data["label_type"] not in TYPE_ORDER:
+        if self.data["label_type"] not in ALL_TYPE_KEYS:
             self.data["label_type"] = "ink"
+        if self.data["ink_variant"] not in INK_KEYS:
+            self.data["ink_variant"] = "ink"
         if self.data["printer_dpi"] not in (300, 203):
             self.data["printer_dpi"] = cfg.PRINTER_DPI
         for k in ("offset_x", "offset_y"):
@@ -151,6 +169,8 @@ class Settings:
             self.data["zpl_compression"] = "z64"
         if not isinstance(self.data["printer_name"], str):
             self.data["printer_name"] = ""
+        if not isinstance(self.data["update_folder"], str) or len(self.data["update_folder"]) > 400:
+            self.data["update_folder"] = ""
         self.data["rotate_180"] = bool(self.data["rotate_180"])
 
     @staticmethod
@@ -162,7 +182,7 @@ class Settings:
             return out
         limits = {"start": 20, "count": 3, "per": 2, "batch": cfg.FREE_TEXT_MAX_CHARS}
         for key, vals in raw.items():
-            if key not in TYPE_ORDER or not isinstance(vals, dict):
+            if key not in ALL_TYPE_KEYS or not isinstance(vals, dict):
                 continue
             clean = {k: v for k, v in vals.items() if k in limits and isinstance(v, str) and len(v) <= limits[k]}
             # Roll IDs, one per S/N (DECISIONS 16). A file from before then has a single "roll": it
@@ -338,6 +358,10 @@ class App(tk.Tk):
         self._apply_titlebar()
         self.after(0, self._present)
         self.after(3000, self._watch_system_theme)
+        # Updates (DECISIONS 20): tidy up after the last one, then look for a newer build
+        self.update_found = None
+        self.after(5000, updater.remove_old)
+        self.after(1500, self.check_for_update)
 
     def destroy(self):
         """Save the field entries, then cancel pending timers so nothing fires into a destroyed
@@ -431,6 +455,8 @@ class App(tk.Tk):
                                            state="readonly", width=8)
         self.appearance_box.pack(side="left")
         self.appearance_box.bind("<<ComboboxSelected>>", lambda e: self.set_appearance(self.appearance_var.get()))
+        self.updates_btn = ttk.Button(right, text="UPDATES", style="Quiet.TButton", command=self.open_updates)
+        self.updates_btn.pack(side="left", padx=(b.px(12), 0))
 
         left = ttk.Frame(self.header, style="Header.TFrame")
         left.pack(side="left")
@@ -527,9 +553,29 @@ class App(tk.Tk):
                                      state="readonly")
         self.type_box.pack(fill="x", pady=(b.px(4), 0))
         self.type_box.bind("<<ComboboxSelected>>", lambda e: self._apply_type(self._type_key_from_name()))
+        # Ink: CBAM 25 | CBAM 2, and for CBAM 2, INTERNAL | EXTERNAL (DECISIONS 19). Shown only for Ink.
+        self.ink_group = ttk.Frame(f)
+        self.ink_model_var = tk.StringVar(value="cbam25")
+        self.ink_side_var = tk.StringVar(value="int")
+        self.ink_btns = {}
+        rows = ((self.ink_model_var, (("cbam25", "CBAM 25"), ("cbam2", "CBAM 2"))),
+                (self.ink_side_var, (("int", "INTERNAL"), ("ext", "EXTERNAL"))))
+        self.ink_rows = []
+        for var, choices in rows:
+            seg = ttk.Frame(self.ink_group)
+            seg.columnconfigure(0, weight=1, uniform="seg")
+            seg.columnconfigure(1, weight=1, uniform="seg")
+            for col, (value, text) in enumerate(choices):
+                rb = ttk.Radiobutton(seg, text=text, value=value, variable=var, style="Segment.Toolbutton",
+                                     command=self._ink_choice)
+                rb.grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else b.px(8), 0))
+                self.ink_btns[value] = rb
+            self.ink_rows.append(seg)
+        self.ink_rows[0].pack(fill="x", pady=(b.px(8), 0))
 
-        # STARTING S/N
-        Caption(f, "Starting S/N").pack(anchor="w", pady=(gap, 0))
+        # STARTING S/N (Bag ID, Ink Mix ID for CBAM 2)
+        self.serial_caption = Caption(f, "Starting S/N")
+        self.serial_caption.pack(anchor="w", pady=(gap, 0))
         self.serial_var = tk.StringVar()
         self.serial_row = ttk.Frame(f)
         self.serial_row.pack(fill="x", pady=(b.px(4), 0))
@@ -550,8 +596,10 @@ class App(tk.Tk):
         self._counts_frame = counts
         counts.columnconfigure(0, weight=1, uniform="cnt")
         counts.columnconfigure(1, weight=1, uniform="cnt")
-        Caption(counts, "Number of S/Ns").grid(row=0, column=0, sticky="w")
-        Caption(counts, "Labels per S/N").grid(row=0, column=1, sticky="w", padx=(b.px(12), 0))
+        self.count_caption = Caption(counts, "Number of S/Ns")
+        self.count_caption.grid(row=0, column=0, sticky="w")
+        self.per_caption = Caption(counts, "Labels per S/N")
+        self.per_caption.grid(row=0, column=1, sticky="w", padx=(b.px(12), 0))
         self.count_var = tk.StringVar(value="1")
         self.per_var = tk.StringVar(value="1")
         self.count_spin = ttk.Spinbox(counts, from_=1, to=cfg.MAX_SERIALS, textvariable=self.count_var, wrap=False,
@@ -847,7 +895,17 @@ class App(tk.Tk):
     # ------------------------------------------------------------------ label type and placeholder
     def _type_key_from_name(self):
         name = self.type_var.get()
-        return next(k for k, n in TYPE_NAMES.items() if n == name)
+        key = next(k for k, n in TYPE_NAMES.items() if n == name)
+        return self.settings["ink_variant"] if key == "ink" else key
+
+    def _ink_choice(self):
+        """CBAM 25 / CBAM 2 or INTERNAL / EXTERNAL clicked."""
+        if self.ink_model_var.get() == "cbam25":
+            key = "ink"
+        else:
+            key = "ink2_ext" if self.ink_side_var.get() == "ext" else "ink2_int"
+        if key != self.type_key:
+            self._apply_type(key)
 
     # ------------------------------------------------------------------ print template (DECISIONS 11)
     TEMPLATE_HINTS = {
@@ -884,8 +942,24 @@ class App(tk.Tk):
         self.template_btns["mono"].configure(image=(bug_rest, "selected", bug_on, "disabled", bug_off))
 
     def _update_template_hint(self):
-        self.template_hint.configure(text=self.TEMPLATE_HINTS[self.template_var.get()])
+        lt = cfg.LABEL_TYPES[self.type_key] if hasattr(self, "type_key") else None
+        if lt is not None and lt.mono_only:
+            text = f"{lt.name} labels are monochrome only: plain white labels, whole label printed."
+        else:
+            text = self.TEMPLATE_HINTS[self.template_var.get()]
+        self.template_hint.configure(text=text)
         self._update_artwork_toggle()
+
+    def _sync_template_for_type(self):
+        """CBAM 2 Ink has no colour roll (DECISIONS 19): MONOCHROME is selected and COLOR is off while
+        it is chosen. The saved template is untouched, so other labels go back to it."""
+        mono_only = cfg.LABEL_TYPES[self.type_key].mono_only
+        want = "mono" if mono_only else self.settings["template"]
+        if self.template_var.get() != want:
+            self.template_var.set(want)
+            self._preview_cache.clear()
+        self.template_btns["color"].state(["disabled"] if mono_only or self.busy else ["!disabled"])
+        self._update_template_hint()
 
     def _update_artwork_toggle(self):
         """PDF WITH ARTWORK only means something for the colour template; a monochrome label's print
@@ -904,6 +978,9 @@ class App(tk.Tk):
     def _apply_template(self, variant):
         if variant not in cfg.TEMPLATE_VARIANTS:
             return
+        if cfg.LABEL_TYPES[self.type_key].mono_only:
+            self._sync_template_for_type()  # stays monochrome; the saved choice is kept for the others
+            return
         self.template_var.set(variant)
         if variant != self.settings["template"]:
             self.settings.set("template", variant)
@@ -913,22 +990,54 @@ class App(tk.Tk):
         self._schedule_redraw()
 
     def _apply_type(self, key, initial=False):
+        if key not in ALL_TYPE_KEYS:
+            key = "ink"
         self.type_key = key
-        self.type_var.set(TYPE_NAMES[key])
+        self.type_var.set(TYPE_NAMES[base_type(key)])
         if not initial:
             self.settings.set("label_type", key)
-        has_date = "date" in cfg.LABEL_TYPES[key].field_keys
+        lt = cfg.LABEL_TYPES[key]
+        # Ink buttons (DECISIONS 19)
+        if key in INK_KEYS:
+            if self.settings["ink_variant"] != key:
+                self.settings.set("ink_variant", key)
+            self.ink_model_var.set("cbam25" if key == "ink" else "cbam2")
+            if key != "ink":
+                self.ink_side_var.set("ext" if key == "ink2_ext" else "int")
+            if not self.ink_group.winfo_manager():
+                self.ink_group.pack(fill="x", before=self.serial_caption)
+            if key == "ink":
+                self.ink_rows[1].pack_forget()
+            elif not self.ink_rows[1].winfo_manager():
+                self.ink_rows[1].pack(fill="x", pady=(b.px(8), 0))
+        else:
+            self.ink_group.pack_forget()
+        # Captions name the ID: S/N, Bag ID, Ink Mix ID
+        self.serial_caption.configure(text=f"Starting {lt.id_name}".upper())
+        self.count_caption.configure(text=f"Number of {lt.id_plural}".upper())
+        self.per_caption.configure(text=f"Labels per {lt.id_name}".upper())
+        self.prev_btn.configure(text=f"< PREVIOUS {lt.id_name.upper()}")
+        self.next_btn.configure(text=f"NEXT {lt.id_name.upper()} >")
+        # One label per ink bag: LABELS PER is not asked (the engine insists on it too)
+        if lt.labels_per_id:
+            self.per_caption.grid_remove()
+            self.per_spin.grid_remove()
+        else:
+            self.per_caption.grid()
+            self.per_spin.grid()
+        has_date = "date" in lt.field_keys
         self.date_group.pack_forget()
         self.cf_group.pack_forget()
         (self.date_group if has_date else self.cf_group).pack(fill="x")  # last item above the actions
+        self._sync_template_for_type()
         self._schedule_redraw()  # the resting preview shows this type's template
-        lt = cfg.LABEL_TYPES[key]
         self.serial_prefix_lbl.pack_forget()
         self.serial_suffix_lbl.pack_forget()
-        if lt.serial_suffix:
-            self.serial_prefix_lbl.configure(text=f"{lt.serial_prefix}-")
-            self.serial_suffix_lbl.configure(text=f"-{lt.serial_suffix}")
+        if lt.serial_suffix or lt.serial_affix:
+            self.serial_prefix_lbl.configure(text=f"{lt.serial_prefix}{lt.serial_sep}")
             self.serial_prefix_lbl.pack(side="left", padx=(0, b.px(6)), before=self.serial_entry)
+        if lt.serial_suffix:
+            self.serial_suffix_lbl.configure(text=f"-{lt.serial_suffix}")
             self.serial_suffix_lbl.pack(side="left", padx=(b.px(6), 0), after=self.serial_entry)
         self._restore_fields(key)
         self._invalidate_job()
@@ -936,7 +1045,8 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------------ field memory (DECISIONS 12)
     MEMORY_KEYS = {"ink": ("start", "count", "per"), "peek": ("start", "count", "per"),
-                   "cf": ("start", "count", "per", "batch", "rolls")}
+                   "cf": ("start", "count", "per", "batch", "rolls"),
+                   "ink2_int": ("start", "count"), "ink2_ext": ("start", "count", "per")}
 
     def _current_fields(self):
         vals = {"start": self.serial_text(), "count": self.count_var.get(), "per": self.per_var.get(),
@@ -973,7 +1083,8 @@ class App(tk.Tk):
                 self.serial_var.set("")
                 self._placeholder_show(force=True)
             self.count_var.set(v.get("count") or "1")
-            self.per_var.set(v.get("per") or "1")
+            per_fixed = cfg.LABEL_TYPES[key].labels_per_id
+            self.per_var.set(str(per_fixed) if per_fixed else (v.get("per") or "1"))
             if key == "cf":
                 self.set_batch(v.get("batch", ""))
                 rolls = v.get("rolls", [])
@@ -1048,9 +1159,9 @@ class App(tk.Tk):
 
         if not start:
             ok = False
-            hints["serial"] = f"Type the first S/N, for example {SERIAL_HINT_EXAMPLE[key]}."
+            hints["serial"] = f"Type the first {lt.id_name}, for example {SERIAL_HINT_EXAMPLE[key]}."
             if "serial" in self.touched:
-                msgs["serial"] = "Enter a starting S/N."
+                msgs["serial"] = f"Enter a starting {lt.id_name}."
         else:
             try:
                 serials, warnings = lg.serial_range(key, start, count or 1)
@@ -1060,10 +1171,11 @@ class App(tk.Tk):
                 msgs[e.field] = str(e)
         if count is None:
             ok = False
-            msgs.setdefault("serial_count", f"Enter the number of S/Ns, 1 to {cfg.MAX_SERIALS}.")
+            msgs.setdefault("serial_count", f"Enter the number of {lt.id_plural}, 1 to {cfg.MAX_SERIALS}.")
         if per is None:
             ok = False
-            msgs.setdefault("labels_per_serial", f"Enter labels per S/N, 1 to {cfg.MAX_LABELS_PER_SERIAL}.")
+            msgs.setdefault("labels_per_serial",
+                            f"Enter labels per {lt.id_name}, 1 to {cfg.MAX_LABELS_PER_SERIAL}.")
 
         if "batch" in lt.field_keys:
             parts = [v.get() for v in self.batch_vars]
@@ -1113,7 +1225,11 @@ class App(tk.Tk):
 
         if count and per:
             s = lambda n, w: f"{n} {w}{'' if n == 1 else 's'}"
-            self.summary.configure(text=f"{s(count, 'S/N')} x {s(per, 'label')} = {s(count * per, 'label')}")
+            if lt.labels_per_id:  # one label per ink bag
+                self.summary.configure(text=f"{s(count, 'ink bag')} = {s(count * per, 'label')}")
+            else:
+                self.summary.configure(
+                    text=f"{s(count, lt.id_name)} x {s(per, 'label')} = {s(count * per, 'label')}")
         else:
             self.summary.configure(text="")
         self._show_warnings(warnings if not self.job else self.job.warnings)
@@ -1287,11 +1403,16 @@ class App(tk.Tk):
         self._set_actions_enabled(self.job is not None)
         done(ok, payload)
 
+    def _ids(self, n):
+        """"S/N" / "S/Ns", "Bag ID" / "ink bags", "Ink Mix ID" / "Ink Mix IDs" for this label type."""
+        lt = cfg.LABEL_TYPES[self.type_key]
+        return lt.id_name if n == 1 else lt.id_plural
+
     def generate(self):
         if self.busy or not self.valid:
             return
         params = self._params()
-        self._run("GENERATING...", f"Generating {params['serial_count']} S/N(s)...",
+        self._run("GENERATING...", f"Generating {params['serial_count']} {self._ids(params['serial_count'])}...",
                   lambda: lg.build(params.pop("type_key"), **params), self._built)
 
     def _built(self, ok, payload):
@@ -1300,7 +1421,7 @@ class App(tk.Tk):
             self._preview_cache.clear()
             self._set_actions_enabled(True)
             n, total = len(self.job.items), self.job.total_labels
-            self._status(f"Ready: {total} label{'s' * (total != 1)} for {n} S/N{'s' * (n != 1)}. "
+            self._status(f"Ready: {total} label{'s' * (total != 1)} for {n} {self._ids(n)}. "
                          f"Save the PDF or print.")
             self._show_warnings(self.job.warnings)
             self._redraw_preview()
@@ -1315,8 +1436,10 @@ class App(tk.Tk):
         state = "disabled" if busy else "normal"
         for w in (self.serial_entry, self.count_spin, self.per_spin, *self.batch_entries, *self.roll_entries,
                   self.pick_btn, self.today_btn, self.setup_btn, self.artwork_toggle,
-                  *self.template_btns.values()):
+                  *self.template_btns.values(), *self.ink_btns.values()):
             w.configure(state=state)
+        if not busy and cfg.LABEL_TYPES[self.type_key].mono_only:
+            self.template_btns["color"].configure(state="disabled")  # CBAM 2: monochrome only
         self.type_box.configure(state="disabled" if busy else "readonly")
         self.date_entry.configure(state="disabled" if busy else "readonly")
         self._update_artwork_toggle()
@@ -1458,7 +1581,7 @@ class App(tk.Tk):
         else:
             j = self.job
             n, total = len(j.items), j.total_labels
-            labels_line = (f"{total} label{'s' * (total != 1)}: {n} S/N{'s' * (n != 1)} x "
+            labels_line = (f"{total} label{'s' * (total != 1)}: {n} {self._ids(n)} x "
                            f"{j.items[0].copies} each")
             first, last = j.items[0].serial, j.items[-1].serial
             serials_line = first if first == last else f"{first} to {last}"
@@ -1473,7 +1596,7 @@ class App(tk.Tk):
                 ("Offset", f"X {ox:+d} dots ({mm(ox)}), Y {oy:+d} dots ({mm(oy)})"
                            + ("; turned 180°" if self.settings["rotate_180"] else "")),
                 ("Labels", labels_line),
-                ("S/N", serials_line)]
+                (cfg.LABEL_TYPES[self.type_key].id_name, serials_line)]
         return rows, warnings, dpi
 
     def _confirm_and_print(self, printer, mode, info, alignment):
@@ -1527,6 +1650,54 @@ class App(tk.Tk):
     def printer_setup(self):
         if not self.busy:
             PrinterSetupDialog(self)
+
+    # ------------------------------------------------------------------ updates (DECISIONS 20)
+    def check_for_update(self, on_done=None):
+        """Read the update folder's latest.json off the Tk thread (a network share can be slow or
+        gone). on_done(update_or_None, error_text_or_None) runs on the Tk thread."""
+        folder = self.settings["update_folder"]
+        if not folder:
+            if on_done:
+                on_done(None, None)
+            return
+        holder = {}
+
+        def work():
+            try:
+                holder["update"] = updater.check(folder)
+            except updater.UpdateError as e:
+                holder["error"] = str(e)
+            except Exception as e:  # noqa: BLE001 - shown, never fatal
+                holder["error"] = f"Could not check for updates: {e}"
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+
+        def wait():
+            if t.is_alive():
+                self.after(100, wait)
+                return
+            if folder != self.settings["update_folder"]:
+                return  # the folder changed meanwhile; that check reports instead
+            self._update_checked(holder.get("update"))
+            if on_done:
+                on_done(holder.get("update"), holder.get("error"))
+
+        self.after(100, wait)
+
+    def _update_checked(self, update):
+        self.update_found = update
+        if update:
+            self.updates_btn.configure(text=f"UPDATE TO {update.version}", style="Secondary.TButton")
+            if not self.busy:
+                self._status(f"Version {update.version} of the label maker is available: "
+                             f"click UPDATE TO {update.version} at the top right.")
+        else:
+            self.updates_btn.configure(text="UPDATES", style="Quiet.TButton")
+
+    def open_updates(self):
+        if not self.busy:
+            UpdatesDialog(self)
 
     def apply_printer_settings(self, values):
         """Save the printer setup. A dpi change makes generated labels stale."""
@@ -1596,7 +1767,7 @@ class App(tk.Tk):
             pages = (item.print_page, item.color_page)
             n = len(self.job.items)
             caption = item.serial
-            detail = (f"S/N {self.job_index + 1} of {n}   {item.copies} cop{'ies' if item.copies != 1 else 'y'}"
+            detail = (f"{cfg.LABEL_TYPES[self.job.label_type].id_name} {self.job_index + 1} of {n}   {item.copies} cop{'ies' if item.copies != 1 else 'y'}"
                       f"   {dpi} dpi" + tag)
         else:
             lt = cfg.LABEL_TYPES[self.type_key]
@@ -1721,6 +1892,118 @@ class ConfirmPrintDialog(_Dialog):
         self.close()
         if cb:
             cb(ok)
+
+
+class UpdatesDialog(_Dialog):
+    """This version, the shared update folder, and UPDATE when the folder has a newer build
+    (DECISIONS 20)."""
+
+    def __init__(self, app):
+        super().__init__(app, "UPDATES")
+        frm = self.body
+        wrap = b.px(460)
+        ttk.Label(frm, text=f"This is version {updater.APP_VERSION}.").pack(anchor="w", pady=(b.px(12), 0))
+
+        Caption(frm, "Update folder").pack(anchor="w", pady=(b.px(12), b.px(4)))
+        row = ttk.Frame(frm)
+        row.pack(fill="x")
+        self.folder = tk.StringVar(value=app.settings["update_folder"])
+        self.folder_entry = ttk.Entry(row, textvariable=self.folder, state="readonly", width=48, font=b.FONT_BODY)
+        self.folder_entry.pack(side="left", fill="x", expand=True)
+        self.browse_btn = ttk.Button(row, text="CHOOSE...", style="Inline.Secondary.TButton", command=self.browse)
+        self.browse_btn.pack(side="left", padx=(b.px(8), 0))
+        ttk.Label(frm, text="The shared folder the new versions are put in (with latest.json), for example "
+                            "\\\\server\\share\\IO Label Maker.", style="Hint.TLabel", wraplength=wrap,
+                  justify="left").pack(anchor="w", pady=(b.px(3), 0))
+        self.result_line = MessageLine(frm, row, wraplength=wrap)
+
+        btns = ttk.Frame(frm)
+        btns.pack(fill="x", pady=(b.px(18), 0))
+        self.check_btn = ttk.Button(btns, text="CHECK NOW", style="Secondary.TButton", command=self.check)
+        self.check_btn.pack(side="left")
+        ttk.Button(btns, text="CLOSE", style="Secondary.TButton", command=self.cancel).pack(side="right")
+        self.update_btn = ttk.Button(btns, text="UPDATE", style="Main.TButton", command=self.install)
+        self.update_btn.pack(side="right", padx=(0, b.px(8)))
+        self.update_btn.state(["disabled"])
+        self.present(self.check_btn)
+        self.check()
+
+    def browse(self):
+        folder = filedialog.askdirectory(parent=self, title="Update folder",
+                                         initialdir=self.folder.get() or os.path.expanduser("~"))
+        if folder:
+            folder = os.path.normpath(folder)
+            self.folder.set(folder)
+            self.app.settings.set("update_folder", folder)
+            self.check()
+
+    def check(self):
+        if not self.folder.get():
+            self._show(None, "Choose the update folder to look for new versions.", "hint")
+            return
+        self._show(None, "Checking...", "hint")
+        self.check_btn.state(["disabled"])
+        self.app.check_for_update(on_done=self._checked)
+
+    def _checked(self, update, error):
+        if not self.winfo_exists():
+            return
+        self.check_btn.state(["!disabled"])
+        if error:
+            self._show(None, error, "error")
+        elif update is None:
+            self._show(None, f"Version {updater.APP_VERSION} is the latest.", "hint")
+        elif not updater.can_install():
+            self._show(update, f"Version {update.version} is available. This copy runs from source, so it is not "
+                               f"replaced: rebuild or pull instead.", "hint")
+        else:
+            self._show(update, f"Version {update.version} is available. UPDATE replaces this copy "
+                               f"({os.path.basename(sys.executable)}) and restarts it.", "hint")
+
+    def _show(self, update, text, kind):
+        self.update_info = update
+        self.result_line.show(text, kind)
+        ok = update is not None and updater.can_install()
+        self.update_btn.state(["!disabled"] if ok else ["disabled"])
+
+    def install(self):
+        u = getattr(self, "update_info", None)
+        if u is None or not updater.can_install() or self.app.busy:
+            return
+        self._show(None, f"Copying version {u.version}...", "hint")
+        self.check_btn.state(["disabled"])
+        self.browse_btn.state(["disabled"])
+        holder = {}
+
+        def work():
+            try:
+                holder["exe"] = updater.install(u)
+            except updater.UpdateError as e:
+                holder["error"] = str(e)
+            except Exception as e:  # noqa: BLE001
+                holder["error"] = f"The update failed: {e}"
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+
+        def wait():
+            if t.is_alive():
+                self.after(100, wait)
+                return
+            if "error" in holder:
+                self.check_btn.state(["!disabled"])
+                self.browse_btn.state(["!disabled"])
+                self._show(u, holder["error"], "error")
+                return
+            try:
+                updater.restart(holder["exe"])
+            except OSError as e:
+                self._show(None, f"Updated to {u.version}, but it could not be started ({e}). "
+                                 f"Close this window and open the label maker again.", "error")
+                return
+            self.app.destroy()  # the new version is starting
+
+        self.after(100, wait)
 
 
 class PrinterSetupDialog(_Dialog):

@@ -9,6 +9,8 @@ ROOT = os.path.abspath(SPECPATH)
 DATAS = [
     ("assets/Thermal Labels.pdf", "assets"),
     ("assets/monochrome-labels.pdf", "assets"),                     # monochrome templates (DECISIONS 11)
+    ("assets/Internal CBAM 2 Ink.pdf", "assets"),                   # CBAM 2 Ink, monochrome only (DECISIONS 19)
+    ("assets/External CBAM 2 Ink.pdf", "assets"),
     ("assets/HI RES Bold - io_logo_ico_slicer_black.png", "assets"),  # MONOCHROME button icon
     ("assets/io-circle-mark-600.png", "assets"),
     ("assets/io-circle-mark-light-600.png", "assets"),

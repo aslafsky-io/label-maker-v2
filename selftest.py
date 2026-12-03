@@ -22,6 +22,7 @@ import numpy as np
 import pymupdf as fitz
 
 import branding as b
+import label_config as cfg
 import labelgen as lg
 import zebra
 
@@ -118,10 +119,19 @@ def _phase1(a, out, report):
     pump(a, 1.0)
     # resources come from the bundle
     files = [b.APP_ICON, b.CIRCLE_MARK["dark"], b.CIRCLE_MARK["light"], lg.resource_path("assets/Thermal Labels.pdf"),
-             lg.resource_path("assets/kerning_kit_regular.json"), lg.resource_path("assets/qr_modules_29x29.txt")] + \
+             lg.resource_path("assets/kerning_kit_regular.json"), lg.resource_path("assets/qr_modules_29x29.txt"),
+             lg.resource_path("assets/monochrome-labels.pdf")] + \
+        [lg.resource_path(cfg.LABEL_TYPES[k].mono_pdf) for k in ("ink2_int", "ink2_ext")] + \
         list(b.MONTSERRAT_FILES.values())
     meipass = getattr(sys, "_MEIPASS", "")
     c["bundled_files"] = dict(ok=all(os.path.isfile(f) and f.startswith(meipass) for f in files), files=files)
+    # CBAM 2 Ink (DECISIONS 19): monochrome only, built from its own bundled template
+    cbam2 = {}
+    for k in ("ink2_int", "ink2_ext"):
+        j = lg.build(k, "1", serial_count=2, date=dt.date(2026, 11, 18), template="mono")
+        cbam2[k] = [i.serial for i in j.items]
+    c["cbam2_build"] = dict(ok=cbam2 == {"ink2_int": ["BC001", "BC002"], "ink2_ext": ["IS-0001", "IS-0002"]},
+                            serials=cbam2)
     c["fonts_ui"] = dict(ok=a.font_check.get("TkTextFont") == "Montserrat"
                          and a.font_check.get("entry_widget") == "Montserrat", detail=a.font_check)
     import ctypes

@@ -549,6 +549,106 @@ def test_template_buttons(a, monkeypatch):
     assert a.layer_toggle.winfo_manager() == "pack"  # back for the colour template
 
 
+# ---------------------------------------------------------------- CBAM 2 Ink (DECISIONS 19)
+def test_ink_buttons_cbam25_and_cbam2(a):
+    a._apply_type("ink")
+    pump(a)
+    assert a.ink_group.winfo_manager() == "pack"
+    assert a.ink_model_var.get() == "cbam25" and not a.ink_rows[1].winfo_manager()  # no INTERNAL/EXTERNAL
+    assert a.serial_caption.cget("text") == "STARTING S/N"
+    a.ink_btns["cbam2"].invoke()
+    pump(a)
+    assert a.type_key == "ink2_int" and a.type_var.get() == "Ink"  # the list still says Ink
+    assert a.ink_rows[1].winfo_manager() == "pack" and a.ink_side_var.get() == "int"
+    assert a.serial_caption.cget("text") == "STARTING BAG ID"
+    assert a.count_caption.cget("text") == "NUMBER OF INK BAGS"
+    assert not a.per_spin.winfo_manager() and not a.per_caption.winfo_manager()  # one label per bag
+    assert a.serial_prefix_lbl.winfo_manager() == "pack" and a.serial_prefix_lbl.cget("text") == "BC"
+    assert not a.serial_suffix_lbl.winfo_manager()
+    assert a.serial_var.get() == "e.g. 001"
+    a._placeholder_clear()
+    a.serial_var.set("7")
+    a.count_var.set("3")
+    pump(a)
+    assert a.serial_msg.cget("text") == "BC007 to BC009"
+    assert a.summary.cget("text") == "3 ink bags = 3 labels"
+    assert str(a.generate_btn.cget("state")) == "normal"
+    a.generate()
+    wait_job(a)
+    assert [i.serial for i in a.job.items] == ["BC007", "BC008", "BC009"]
+    assert a.job.template == "mono" and all(i.copies == 1 for i in a.job.items)
+    assert "Bag ID 1 of 3" in a.preview_detail.cget("text")
+
+    a.ink_btns["ext"].invoke()
+    pump(a)
+    assert a.type_key == "ink2_ext"
+    assert a.serial_caption.cget("text") == "STARTING INK MIX ID"
+    assert a.per_caption.cget("text") == "LABELS PER INK MIX ID" and a.per_spin.winfo_manager() == "grid"
+    assert a.serial_prefix_lbl.cget("text") == "IS-"
+    a._placeholder_clear()
+    a.serial_var.set("12")
+    a.count_var.set("2")
+    a.per_var.set("3")
+    pump(a)
+    assert a.serial_msg.cget("text") == "IS-0012 to IS-0013"
+    assert a.summary.cget("text") == "2 Ink Mix IDs x 3 labels = 6 labels"
+
+    a.ink_btns["cbam25"].invoke()
+    pump(a)
+    assert a.type_key == "ink" and not a.ink_rows[1].winfo_manager()
+    assert a.per_spin.winfo_manager() == "grid" and not a.serial_prefix_lbl.winfo_manager()
+    a._apply_type("peek")
+    pump(a)
+    assert not a.ink_group.winfo_manager()
+    # Ink in the list goes back to the Ink label last used, with its own remembered entries
+    a.type_var.set("Ink")
+    a._apply_type(a._type_key_from_name())
+    pump(a)
+    assert a.type_key == "ink"
+    a.ink_btns["cbam2"].invoke()
+    pump(a)
+    assert a.type_key == "ink2_ext" and (a.serial_text(), a.count_var.get(), a.per_var.get()) == ("12", "2", "3")
+    a._apply_type("peek")
+    a.type_var.set("Ink")
+    a._apply_type(a._type_key_from_name())
+    assert a.type_key == "ink2_ext"
+
+
+def test_cbam2_is_monochrome_only(a):
+    assert a.template_var.get() == "color"
+    a._apply_type("ink2_int")
+    pump(a)
+    assert a.template_var.get() == "mono" and a.template_btns["color"].instate(["disabled"])
+    assert "monochrome only" in a.template_hint.cget("text")
+    assert a.settings["template"] == "color"  # the saved choice is kept for the other labels
+    a.template_btns["mono"].invoke()
+    pump(a)
+    assert a.settings["template"] == "color"
+    a._set_busy(True)
+    a._set_busy(False)
+    assert a.template_btns["color"].instate(["disabled"])
+    a._apply_type("peek")
+    pump(a)
+    assert a.template_var.get() == "color" and not a.template_btns["color"].instate(["disabled"])
+
+
+def test_cbam2_remembered_across_restart(a):
+    a._apply_type("ink2_ext")
+    a._placeholder_clear()
+    a.serial_var.set("0001")
+    pump(a, 0.1)
+    a.destroy()
+    b = appmod.App()
+    try:
+        pump(b, 0.4)
+        assert b.type_key == "ink2_ext" and b.serial_text() == "0001" and b.type_var.get() == "Ink"
+        assert b.ink_model_var.get() == "cbam2" and b.ink_side_var.get() == "ext"
+        assert b.template_var.get() == "mono"
+    finally:
+        b.destroy()
+    clean = appmod.Settings._clean_fields({"ink2_int": {"start": "001", "count": "5"}})
+    assert clean == {"ink2_int": {"start": "001", "count": "5"}}
+
 
 # ---------------------------------------------------------------- field memory (DECISIONS 12)
 def test_new_count_limits():

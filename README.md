@@ -8,6 +8,7 @@ Every measurement, rule and decision is in **[DECISIONS.md](DECISIONS.md)**; tha
 
 - Choose the **print template**: **COLOR** (pre-printed color roll; the Zebra prints only the black layer) or **MONOCHROME** (plain white labels; the Zebra prints the whole label in black).
 - Choose the label type, the starting S/N, the number of S/Ns (1 to 10) and labels per S/N (1 to 6); pick the manufacture date from a calendar (Ink, PEEK) or (Carbon Fiber) type the Batch in three two-character boxes and one Roll ID per S/N.
+- **Ink** has three labels, picked with buttons under the label type: **CBAM 25** (the original) and **CBAM 2**, either **INTERNAL** (Bag IDs BC001, BC002, ...: type the 3 digits and the number of ink bags, one label each) or **EXTERNAL** (Ink Mix IDs IS-0001, ...: the first ID, how many, labels per ID). CBAM 2 is monochrome only. On monochrome, Ink labels carry "PLACE GHS STICKER HERE" in lighter grey (printed as every other dot). DECISIONS 19.
 - Checks everything as you type (S/N format, the 9999 rollover, whether text fits on the label) and shows each problem in words under its field.
 - **GENERATE** builds the labels; the preview shows each S/N in colour or as the exact dots the Zebra will print.
 - **SAVE PDF** (print layer, or with artwork for viewing), **OPEN PDF**, **PRINT** (ZPL straight to the Zebra, or through a Windows driver), **PRINTER SETUP** (printer, resolution, position offset, alignment test).
@@ -32,7 +33,17 @@ To check a built .exe end to end without a printer, set `LABELMAKER_SELFTEST` to
 
 ## Settings
 
-`%APPDATA%\IO Label Maker\settings.json`: appearance, print template, last label type, the last entries for each label type (S/N, counts, Batch, the Roll IDs; never the date, which always starts at today), output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics. Delete the file to go back to the defaults.
+`%APPDATA%\IO Label Maker\settings.json`: appearance, print template, last label type (and the Ink label last used: CBAM 25, CBAM 2 internal or external), the last entries for each label type (S/N, counts, Batch, the Roll IDs; never the date, which always starts at today), output folder, printer, print mode, resolution (300), X/Y offset, Turn print 180°, ZPL graphics, update folder. Delete the file to go back to the defaults.
+
+## Updates (shared folder)
+
+**UPDATES** (top right) shows this version and the shared update folder. When the folder has a newer build the button reads **UPDATE TO x.y.z**; UPDATE swaps the .exe and restarts it (DECISIONS 20).
+
+To publish a build: raise `APP_VERSION` in `updater.py`, run `build.bat`, then
+
+```
+.venv\Scripts\python tools\publish_update.py "\server\share\IO Label Maker"
+```
 
 ## Zebra setup
 
@@ -50,7 +61,7 @@ Full step-by-step for the first print: **[docs/FIRST_PRINT_CHECKLIST.md](docs/FI
 
 ## Updating a label template
 
-The templates are `assets\Thermal Labels.pdf` (color stock: six pages, each label as COLOR (everything) and PRINT LAYER (pre-printed elements hidden); DECISIONS 2) and `assets\monochrome-labels.pdf` (plain stock: one full page per type, Carbon Fiber / Ink / PEEK; DECISIONS 11). Both must keep the variable fields, their InDesign frames and the QR in the same places.
+The templates are `assets\Thermal Labels.pdf` (color stock: six pages, each label as COLOR (everything) and PRINT LAYER (pre-printed elements hidden); DECISIONS 2) and `assets\monochrome-labels.pdf` (plain stock: one full page per type, Carbon Fiber / Ink / PEEK; DECISIONS 11). The CBAM 2 Ink labels have their own monochrome files, `assets\Internal CBAM 2 Ink.pdf` and `assets\External CBAM 2 Ink.pdf` (DECISIONS 19); after a new export, run `tools\fix_mono_logo.py` to put the full-resolution logo back. All must keep the variable fields, their InDesign frames and the QR in the same places.
 
 1. Edit the InDesign file and **export the PDF into `context\Thermal Labels.pdf`** (same page order and pairs; metric kerning; keep the placeholder values in the variable fields).
 2. **Copy it to `assets\Thermal Labels.pdf`.**

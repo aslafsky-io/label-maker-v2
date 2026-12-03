@@ -45,22 +45,30 @@ def resource_path(rel):
     return os.path.join(base, rel)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=8)
+def _pdf(rel):
+    return fitz.open(resource_path(rel))
+
+
 def _template(variant="color"):
     """The template PDF: "color" (COLOR + PRINT LAYER pairs) or "mono" (one full page per type)."""
     if variant not in cfg.TEMPLATE_VARIANTS:
         raise ValueError(f"Unknown template {variant!r}. Choose one of: {', '.join(cfg.TEMPLATE_VARIANTS)}.")
-    return fitz.open(resource_path(cfg.MONO_TEMPLATE_PDF if variant == "mono" else cfg.TEMPLATE_PDF))
+    return _pdf(cfg.MONO_TEMPLATE_PDF if variant == "mono" else cfg.TEMPLATE_PDF)
 
 
 def template_pages(type_key, variant="color"):
     """(document, print page index, preview page index) for a label type and template.
 
     Colour: the PRINT LAYER page is printed on the pre-printed roll, the COLOR page is the preview.
-    Monochrome: one page is both: the Zebra prints the whole label on plain stock (DECISIONS 11)."""
+    Monochrome: one page is both: the Zebra prints the whole label on plain stock (DECISIONS 11).
+    Monochrome-only types (CBAM 2 Ink, DECISIONS 19) refuse the colour template."""
     lt = label_type(type_key)
+    _template(variant)  # unknown variant -> ValueError
     if variant == "mono":
-        return _template("mono"), lt.mono_page, lt.mono_page
+        return _pdf(lt.mono_pdf), lt.mono_page, lt.mono_page
+    if lt.mono_only:
+        raise ValueError(f"{lt.name} labels are monochrome only: choose the MONOCHROME template.")
     return _template(variant), lt.print_page, lt.color_page
 
 
@@ -148,14 +156,20 @@ def parse_serial(type_key, text):
     """Parse a starting S/N. Returns (prefix, number, suffix or None). Raises FieldError."""
     lt = label_type(type_key)
     if not isinstance(text, str) or not text.strip():
-        raise FieldError("serial", "Enter a starting S/N.")
+        raise FieldError("serial", f"Enter a starting {lt.id_name}.")
     s = re.sub(r"\s+", "-", text.strip().upper())
     s = re.sub(r"-+", "-", s)
     if lt.serial_format == "simple":
         m = re.fullmatch(r"(?:([A-Z]+)-?)?(\d{1,5})", s)
-        example = f"{lt.serial_prefix}-4095 or just 4095"
+        sample = format_serial(lt.serial_prefix, 1 if lt.serial_affix else 4095, None, lt.serial_sep,
+                               lt.serial_digits)
+        digits = sample[len(lt.serial_prefix) + len(lt.serial_sep):]
+        example = (f"the {lt.serial_digits} digits, for example {digits} (it prints as {sample})"
+                   if lt.serial_affix else f"{sample} or just {digits}")
         if not m:
-            raise FieldError("serial", f"That doesn't look like a {lt.name} S/N. Type it like {example}.")
+            raise FieldError("serial", f"That doesn't look like a {lt.name} {lt.id_name}. Type {example}."
+                             if lt.serial_affix else
+                             f"That doesn't look like a {lt.name} {lt.id_name}. Type it like {example}.")
         prefix, number, suffix = m.group(1), m.group(2), None
     else:
         # Carbon Fiber: FR-NNNN-1600 where only NNNN changes (Adam, 18 Nov 2026). The operator types
@@ -172,30 +186,36 @@ def parse_serial(type_key, text):
                                        f"for example 5001.")
         suffix = fixed
     if prefix is not None and prefix != lt.serial_prefix:
-        raise FieldError("serial", f"This S/N starts with {prefix}, but {lt.name} serials start with "
+        what = "serials" if lt.id_name == "S/N" else f"{lt.id_name}s"
+        raise FieldError("serial", f"This {lt.id_name} starts with {prefix}, but {lt.name} {what} start with "
                                    f"{lt.serial_prefix}.")
     return lt.serial_prefix, int(number), suffix
 
 
-def format_serial(prefix, number, suffix=None):
-    core = f"{prefix}-{number:04d}"
+def format_serial(prefix, number, suffix=None, sep="-", digits=4):
+    core = f"{prefix}{sep}{number:0{digits}d}"
     return f"{core}-{suffix}" if suffix else core
 
 
 def serial_range(type_key, start, count):
-    """List of formatted serials and a list of warnings. Never wraps past 9999."""
+    """List of formatted serials (S/Ns, Bag IDs, Ink Mix IDs) and a list of warnings. Never wraps."""
+    lt = label_type(type_key)
     prefix, number, suffix = parse_serial(type_key, start)
-    count = _whole(count, "Number of S/Ns", 1, cfg.MAX_SERIALS, "serial_count")
+    count_name = "Number of S/Ns" if lt.id_name == "S/N" else f"Number of {lt.id_plural}"
+    count = _whole(count, count_name, 1, cfg.MAX_SERIALS, "serial_count")
     last = number + count - 1
-    if last > 99999:
-        raise FieldError("serial_count", "These S/Ns would go past 99999, which the label can't show. "
-                                         "Use a lower starting S/N or fewer S/Ns.")
+    fmt = lambda n: format_serial(prefix, n, suffix, lt.serial_sep, lt.serial_digits)
+    if last > lt.serial_max:
+        many = "S/Ns" if lt.id_name == "S/N" else lt.id_plural
+        raise FieldError("serial_count", f"These {many} would go past {lt.serial_max}, which the label "
+                                         f"can't show. Use a lower starting {lt.id_name} or fewer {many}.")
     warnings = []
-    if last > 9999:
-        first5 = max(number, 10000)
-        warnings.append(f"S/N passes 9999: {format_serial(prefix, first5, suffix)} and later print "
-                        f"with 5 digits.")
-    return [format_serial(prefix, n, suffix) for n in range(number, last + 1)], warnings
+    wide = 10 ** lt.serial_digits
+    if last >= wide:
+        first = max(number, wide)
+        warnings.append(f"{lt.id_name} passes {wide - 1}: {fmt(first)} and later print "
+                        f"with {lt.serial_digits + 1} digits.")
+    return [fmt(n) for n in range(number, last + 1)], warnings
 
 
 def format_date(d):
@@ -385,6 +405,19 @@ def _fill_page(page, lt, values, qr, color):
     _draw_qr(page, *qr, color=color)
 
 
+def draw_ghs_text(page):
+    """Grey "PLACE GHS / STICKER HERE" where the CBAM 2 Ink templates have it (DECISIONS 19): kit
+    Montserrat Regular 12 pt with kit kerning, each line centred on cfg.GHS_CENTRE_X."""
+    font, tw = _font(), fitz.TextWriter(page.rect)
+    for text, baseline in zip(cfg.GHS_LINES, cfg.GHS_BASELINES):
+        glyphs, width = layout(text, cfg.GHS_SIZE_PT)
+        x0 = cfg.GHS_CENTRE_X - width / 2
+        for ch, dx in glyphs:
+            if ch != " ":
+                tw.append((x0 + dx, baseline), ch, font=font, fontsize=cfg.GHS_SIZE_PT)
+    tw.write_text(page, color=cfg.GHS_RGB)
+
+
 def _copy_page_group(src_page, dst_page):
     """insert_pdf drops the page's transparency /Group (CS DeviceCMYK). Without it MuPDF converts the
     template's CMYK colours slightly differently (#131313 -> #121211). Copy it so renders match."""
@@ -440,7 +473,11 @@ def validate(type_key, start, serial_count=1, labels_per_serial=1, date=None, ba
     """
     lt = label_type(type_key)
     serials, warnings = serial_range(type_key, start, serial_count)
-    _whole(labels_per_serial, "Labels per S/N", 1, cfg.MAX_LABELS_PER_SERIAL, "labels_per_serial")
+    per_name = "Labels per S/N" if lt.id_name == "S/N" else f"Labels per {lt.id_name}"
+    _whole(labels_per_serial, per_name, 1, cfg.MAX_LABELS_PER_SERIAL, "labels_per_serial")
+    if lt.labels_per_id and labels_per_serial != lt.labels_per_id:
+        raise FieldError("labels_per_serial", f"{lt.name} labels are always {lt.labels_per_id} per "
+                                              f"{lt.id_name}.")
     values = {}
     if "date" in lt.field_keys:
         if date is None:
@@ -494,6 +531,9 @@ def build(type_key, start, serial_count=1, labels_per_serial=1, date=None, batch
         _copy_page_group(tpl[color_idx], cp)
         _fill_page(pp, lt, v, qr + (dpi,), cfg.PRINT_RGB_COLOR)
         _fill_page(cp, lt, v, qr + (dpi,), cfg.TEXT_CMYK_COLOR)
+        if template == "mono" and lt.ghs_text:
+            draw_ghs_text(pp)  # print and preview documents each hold their own copy of the page
+            draw_ghs_text(cp)
         items.append(LabelItem(serial, labels_per_serial, v, pp.number, (print_doc, color_doc)))
     params = dict(type_key=type_key, start=start, serial_count=serial_count, labels_per_serial=labels_per_serial,
                   date=date, batch=batch, template=template,
@@ -585,10 +625,24 @@ def print_bitmap(page, dpi=DEFAULT_DPI):
     template's near-blacks (#131313, #231f20, #333333, engine black), all far below the threshold, so
     every one prints solid black. Raster images (the monochrome templates' logo) keep their smooth
     edges; the mid-grey threshold gives them their drawn weight instead of fattening every soft edge.
+
+    Grey "PLACE GHS STICKER HERE" (DECISIONS 19): inside cfg.GHS_RECT, mid-grey pixels (between
+    cfg.GHS_GREY_LUM) print as a checkerboard, every other dot, so the text comes out lighter than
+    black. Near-black art there (the PEEK / Carbon Fiber black box) is untouched.
     """
     rgb = print_render_rgb(page, dpi).astype(np.uint32)
     lum = (rgb[..., 0] * 299 + rgb[..., 1] * 587 + rgb[..., 2] * 114) // 1000
-    return Image.fromarray(lum >= PRINT_THRESHOLD)  # bool array -> mode "1", True = white
+    white = lum >= PRINT_THRESHOLD
+    s = dpi / 72
+    x0, y0, x1, y1 = (int(round(v * s)) for v in cfg.GHS_RECT)
+    area = lum[y0:y1, x0:x1]
+    lo, hi = cfg.GHS_GREY_LUM
+    grey = (area >= lo) & (area < hi)
+    if grey.any():
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        checker = (yy + xx) % 2 == 0
+        white[y0:y1, x0:x1] = np.where(grey, ~checker, white[y0:y1, x0:x1])
+    return Image.fromarray(white)  # bool array -> mode "1", True = white
 
 
 def preview_image(page, dpi=DEFAULT_DPI):

@@ -66,6 +66,7 @@ Check each label:
 - [ ] **PEEK and Carbon Fiber:** no red shows around or through the black box, even at the corners.
 - [ ] **Ink:** the red diamonds are fully visible (no black box).
 - [ ] **S/N and date strokes** look as even and as heavy as the printed static text beside them (for example "IO-001-039C" next to the S/N). The app draws the values with the IO kit font, which has no hinting; the template text does. If the values look thinner or patchier, tell me.
+- [ ] **Monochrome Ink (CBAM 25 and CBAM 2):** "PLACE GHS STICKER HERE" prints clearly lighter than the black text (it is every other dot) but is still readable. If it is too faint or too dark, tell me. Print one **CBAM 2 INTERNAL** (Bag ID 001) and one **CBAM 2 EXTERNAL** (Ink Mix ID 0001) label on plain stock too, and scan their QR codes.
 - [ ] The **6 pt address** (3455 Commercial Ave ...) is legible.
 - [ ] The **QR code** scans on a phone (and on any handheld scanner you use) and shows that label's information as text, for example `{"Product Name":"CBAM Carbon Fiber","S/N":"FR-5001-1600","Batch":"A4-07-01","Roll ID":"Engineering",...}`. The code holds more than the old website QR, so it is larger (about 19 mm) with 0.34 mm squares for Carbon Fiber and PEEK; if it is slow or won't read, tell me. Also check that nothing printed touches the code.
 - [ ] Text is crisp and fully black (no grey or speckled areas); the rules under headings are solid.
