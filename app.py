@@ -30,22 +30,25 @@ import zebra
 APPEARANCES = ("System", "Light", "Dark")
 TYPE_ORDER = ("ink", "peek", "cf")  # the LABEL TYPE list
 TYPE_NAMES = {k: cfg.LABEL_TYPES[k].name for k in TYPE_ORDER}
-# Ink has three labels (DECISIONS 19): CBAM 25 (the original "ink") and CBAM 2, internal or external,
-# picked with buttons under LABEL TYPE. The list still says "Ink" for all three.
-INK_KEYS = ("ink", "ink2_int", "ink2_ext")
-ALL_TYPE_KEYS = TYPE_ORDER + INK_KEYS[1:]
+# Ink and PEEK have three labels each (DECISIONS 19, 21): CBAM 25 (the original) and CBAM 2, internal
+# or external, picked with buttons under LABEL TYPE. The list still says "Ink" / "PEEK" for all three.
+# Each family: (CBAM 25, CBAM 2 internal, CBAM 2 external).
+FAMILIES = {"ink": ("ink", "ink2_int", "ink2_ext"), "peek": ("peek", "peek2_int", "peek2_ext")}
+ALL_TYPE_KEYS = TYPE_ORDER + tuple(k for keys in FAMILIES.values() for k in keys[1:])
 
 
 def base_type(key):
-    """The LABEL TYPE list entry for a label type key: every Ink label is "ink"."""
-    return "ink" if key in INK_KEYS else key
+    """The LABEL TYPE list entry for a label type key: every Ink label is "ink", every PEEK "peek"."""
+    return next((fam for fam, keys in FAMILIES.items() if key in keys), key)
 
 
 # Placeholder in the S/N box. Carbon Fiber shows FR- and -1600 fixed beside the box, so only the
-# number is typed (DECISIONS 10); so do CBAM 2 ("BC", "IS-").
-SERIAL_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001", "ink2_int": "001", "ink2_ext": "0001"}
+# number is typed (DECISIONS 10); so do CBAM 2 ("BC", "IS-", "J-PE-SV-", "PM-").
+SERIAL_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001", "ink2_int": "001", "ink2_ext": "0001",
+                  "peek2_int": "001", "peek2_ext": "0001"}
 SERIAL_HINT_EXAMPLE = {"ink": "IS-4095", "peek": "PM-5087", "cf": "5001 (it prints as FR-5001-1600)",
-                       "ink2_int": "001 (it prints as BC001)", "ink2_ext": "0001 (it prints as IS-0001)"}
+                       "ink2_int": "001 (it prints as BC001)", "ink2_ext": "0001 (it prints as IS-0001)",
+                       "peek2_int": "001 (it prints as J-PE-SV-001)", "peek2_ext": "0001 (it prints as PM-0001)"}
 # Batch and Roll ID show only errors; the 40-character cap is enforced in the widget and the
 # width check explains itself ("Too long to fit ... Shorten by about N characters.").
 FIELD_HINTS = {"batch": "", "roll_id": ""}
@@ -120,9 +123,9 @@ def work_area():
 class Settings:
     """%APPDATA%\\IO Label Maker\\settings.json. Best effort: a bad or missing file never stops
     the app (TK rules 11)."""
-    # label_type: any key in ALL_TYPE_KEYS; ink_variant: the Ink label last used (DECISIONS 19), so
-    # choosing Ink in the list goes back to it.
-    DEFAULTS = {"appearance": "System", "label_type": "ink", "ink_variant": "ink",
+    # label_type: any key in ALL_TYPE_KEYS; ink_variant / peek_variant: the Ink / PEEK label last used
+    # (DECISIONS 19, 21), so choosing Ink or PEEK in the list goes back to it.
+    DEFAULTS = {"appearance": "System", "label_type": "ink", "ink_variant": "ink", "peek_variant": "peek",
                 "output_dir": os.path.join(os.path.expanduser("~"), "Documents"),
                 "printer_dpi": cfg.PRINTER_DPI,
                 # Printer setup (Prompt 4, DECISIONS 7.4). printer_name "" = pick the Zebra or the Windows
@@ -152,8 +155,9 @@ class Settings:
             self.data["appearance"] = "System"
         if self.data["label_type"] not in ALL_TYPE_KEYS:
             self.data["label_type"] = "ink"
-        if self.data["ink_variant"] not in INK_KEYS:
-            self.data["ink_variant"] = "ink"
+        for fam, keys in FAMILIES.items():
+            if self.data[f"{fam}_variant"] not in keys:
+                self.data[f"{fam}_variant"] = fam
         if self.data["printer_dpi"] not in (300, 203):
             self.data["printer_dpi"] = cfg.PRINTER_DPI
         for k in ("offset_x", "offset_y"):
@@ -553,25 +557,25 @@ class App(tk.Tk):
                                      state="readonly")
         self.type_box.pack(fill="x", pady=(b.px(4), 0))
         self.type_box.bind("<<ComboboxSelected>>", lambda e: self._apply_type(self._type_key_from_name()))
-        # Ink: CBAM 25 | CBAM 2, and for CBAM 2, INTERNAL | EXTERNAL (DECISIONS 19). Shown only for Ink.
-        self.ink_group = ttk.Frame(f)
-        self.ink_model_var = tk.StringVar(value="cbam25")
-        self.ink_side_var = tk.StringVar(value="int")
-        self.ink_btns = {}
-        rows = ((self.ink_model_var, (("cbam25", "CBAM 25"), ("cbam2", "CBAM 2"))),
-                (self.ink_side_var, (("int", "INTERNAL"), ("ext", "EXTERNAL"))))
-        self.ink_rows = []
+        # Ink and PEEK: CBAM 25 | CBAM 2, and for CBAM 2, INTERNAL | EXTERNAL (DECISIONS 19, 21).
+        self.variant_group = ttk.Frame(f)
+        self.model_var = tk.StringVar(value="cbam25")
+        self.side_var = tk.StringVar(value="int")
+        self.variant_btns = {}
+        rows = ((self.model_var, (("cbam25", "CBAM 25"), ("cbam2", "CBAM 2"))),
+                (self.side_var, (("int", "INTERNAL"), ("ext", "EXTERNAL"))))
+        self.variant_rows = []
         for var, choices in rows:
-            seg = ttk.Frame(self.ink_group)
+            seg = ttk.Frame(self.variant_group)
             seg.columnconfigure(0, weight=1, uniform="seg")
             seg.columnconfigure(1, weight=1, uniform="seg")
             for col, (value, text) in enumerate(choices):
                 rb = ttk.Radiobutton(seg, text=text, value=value, variable=var, style="Segment.Toolbutton",
-                                     command=self._ink_choice)
+                                     command=self._variant_choice)
                 rb.grid(row=0, column=col, sticky="ew", padx=(0 if col == 0 else b.px(8), 0))
-                self.ink_btns[value] = rb
-            self.ink_rows.append(seg)
-        self.ink_rows[0].pack(fill="x", pady=(b.px(8), 0))
+                self.variant_btns[value] = rb
+            self.variant_rows.append(seg)
+        self.variant_rows[0].pack(fill="x", pady=(b.px(8), 0))
 
         # STARTING S/N (Bag ID, Ink Mix ID for CBAM 2)
         self.serial_caption = Caption(f, "Starting S/N")
@@ -896,14 +900,15 @@ class App(tk.Tk):
     def _type_key_from_name(self):
         name = self.type_var.get()
         key = next(k for k, n in TYPE_NAMES.items() if n == name)
-        return self.settings["ink_variant"] if key == "ink" else key
+        return self.settings[f"{key}_variant"] if key in FAMILIES else key
 
-    def _ink_choice(self):
-        """CBAM 25 / CBAM 2 or INTERNAL / EXTERNAL clicked."""
-        if self.ink_model_var.get() == "cbam25":
-            key = "ink"
+    def _variant_choice(self):
+        """CBAM 25 / CBAM 2 or INTERNAL / EXTERNAL clicked (Ink or PEEK)."""
+        cbam25, internal, external = FAMILIES[base_type(self.type_key)]
+        if self.model_var.get() == "cbam25":
+            key = cbam25
         else:
-            key = "ink2_ext" if self.ink_side_var.get() == "ext" else "ink2_int"
+            key = external if self.side_var.get() == "ext" else internal
         if key != self.type_key:
             self._apply_type(key)
 
@@ -997,28 +1002,30 @@ class App(tk.Tk):
         if not initial:
             self.settings.set("label_type", key)
         lt = cfg.LABEL_TYPES[key]
-        # Ink buttons (DECISIONS 19)
-        if key in INK_KEYS:
-            if self.settings["ink_variant"] != key:
-                self.settings.set("ink_variant", key)
-            self.ink_model_var.set("cbam25" if key == "ink" else "cbam2")
-            if key != "ink":
-                self.ink_side_var.set("ext" if key == "ink2_ext" else "int")
-            if not self.ink_group.winfo_manager():
-                self.ink_group.pack(fill="x", before=self.serial_caption)
-            if key == "ink":
-                self.ink_rows[1].pack_forget()
-            elif not self.ink_rows[1].winfo_manager():
-                self.ink_rows[1].pack(fill="x", pady=(b.px(8), 0))
+        # Ink and PEEK buttons (DECISIONS 19, 21)
+        fam = base_type(key)
+        if fam in FAMILIES:
+            cbam25, _, external = FAMILIES[fam]
+            if self.settings[f"{fam}_variant"] != key:
+                self.settings.set(f"{fam}_variant", key)
+            self.model_var.set("cbam25" if key == cbam25 else "cbam2")
+            if key != cbam25:
+                self.side_var.set("ext" if key == external else "int")
+            if not self.variant_group.winfo_manager():
+                self.variant_group.pack(fill="x", before=self.serial_caption)
+            if key == cbam25:
+                self.variant_rows[1].pack_forget()
+            elif not self.variant_rows[1].winfo_manager():
+                self.variant_rows[1].pack(fill="x", pady=(b.px(8), 0))
         else:
-            self.ink_group.pack_forget()
-        # Captions name the ID: S/N, Bag ID, Ink Mix ID
+            self.variant_group.pack_forget()
+        # Captions name the ID: S/N, Bag ID, Ink Mix ID, Jug ID
         self.serial_caption.configure(text=f"Starting {lt.id_name}".upper())
         self.count_caption.configure(text=f"Number of {lt.id_plural}".upper())
         self.per_caption.configure(text=f"Labels per {lt.id_name}".upper())
         self.prev_btn.configure(text=f"< PREVIOUS {lt.id_name.upper()}")
         self.next_btn.configure(text=f"NEXT {lt.id_name.upper()} >")
-        # One label per ink bag: LABELS PER is not asked (the engine insists on it too)
+        # One label per ink bag or jug: LABELS PER is not asked (the engine insists on it too)
         if lt.labels_per_id:
             self.per_caption.grid_remove()
             self.per_spin.grid_remove()
@@ -1046,7 +1053,8 @@ class App(tk.Tk):
     # ------------------------------------------------------------------ field memory (DECISIONS 12)
     MEMORY_KEYS = {"ink": ("start", "count", "per"), "peek": ("start", "count", "per"),
                    "cf": ("start", "count", "per", "batch", "rolls"),
-                   "ink2_int": ("start", "count"), "ink2_ext": ("start", "count", "per")}
+                   "ink2_int": ("start", "count"), "ink2_ext": ("start", "count", "per"),
+                   "peek2_int": ("start", "count"), "peek2_ext": ("start", "count", "per")}
 
     def _current_fields(self):
         vals = {"start": self.serial_text(), "count": self.count_var.get(), "per": self.per_var.get(),
@@ -1225,8 +1233,8 @@ class App(tk.Tk):
 
         if count and per:
             s = lambda n, w: f"{n} {w}{'' if n == 1 else 's'}"
-            if lt.labels_per_id:  # one label per ink bag
-                self.summary.configure(text=f"{s(count, 'ink bag')} = {s(count * per, 'label')}")
+            if lt.labels_per_id:  # one label per ink bag / jug: "3 jugs = 3 labels"
+                self.summary.configure(text=f"{s(count, lt.id_plural.rstrip('s'))} = {s(count * per, 'label')}")
             else:
                 self.summary.configure(
                     text=f"{s(count, lt.id_name)} x {s(per, 'label')} = {s(count * per, 'label')}")
@@ -1404,7 +1412,7 @@ class App(tk.Tk):
         done(ok, payload)
 
     def _ids(self, n):
-        """"S/N" / "S/Ns", "Bag ID" / "ink bags", "Ink Mix ID" / "Ink Mix IDs" for this label type."""
+        """"S/N" / "S/Ns", "Bag ID" / "ink bags", "Jug ID" / "jugs"... for this label type."""
         lt = cfg.LABEL_TYPES[self.type_key]
         return lt.id_name if n == 1 else lt.id_plural
 
@@ -1436,7 +1444,7 @@ class App(tk.Tk):
         state = "disabled" if busy else "normal"
         for w in (self.serial_entry, self.count_spin, self.per_spin, *self.batch_entries, *self.roll_entries,
                   self.pick_btn, self.today_btn, self.setup_btn, self.artwork_toggle,
-                  *self.template_btns.values(), *self.ink_btns.values()):
+                  *self.template_btns.values(), *self.variant_btns.values()):
             w.configure(state=state)
         if not busy and cfg.LABEL_TYPES[self.type_key].mono_only:
             self.template_btns["color"].configure(state="disabled")  # CBAM 2: monochrome only

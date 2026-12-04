@@ -313,7 +313,7 @@ def test_qr_area_is_the_enlarged_box_and_clear():
             assert not [d for d in p.get_drawings() if d["rect"].intersects(area) and not old.contains(d["rect"])]
             assert not [b for b in p.get_text("blocks") if fitz.Rect(b[:4]).intersects(area)]
             assert not [r for im in p.get_images(full=True) for r in p.get_image_rects(im[0]) if r.intersects(area)]
-    for key in ("ink2_int", "ink2_ext"):  # CBAM 2 Ink, DECISIONS 19
+    for key in ("ink2_int", "ink2_ext", "peek2_int", "peek2_ext"):  # CBAM 2, DECISIONS 19 and 21
         doc, idx, _ = lg.template_pages(key, "mono")
         p = doc[idx]
         assert not [d for d in p.get_drawings() if d["rect"].intersects(area) and not old.contains(d["rect"])]
@@ -514,8 +514,8 @@ def test_cli_mono(tmp_path):
 def test_mono_logo_is_full_resolution():
     # DECISIONS 13: InDesign's export downsampled the outline logo to 100 px and its round edges
     # flattened against the canvas; tools/fix_mono_logo.py puts the 1444 px artwork back.
-    for doc in (lg._template("mono"), lg._pdf(cfg.LABEL_TYPES["ink2_int"].mono_pdf),
-                lg._pdf(cfg.LABEL_TYPES["ink2_ext"].mono_pdf)):
+    for doc in [lg._template("mono")] + [lg._pdf(cfg.LABEL_TYPES[k].mono_pdf)
+                                         for k in ("ink2_int", "ink2_ext", "peek2_int", "peek2_ext")]:
         for page in doc:
             sizes = sorted(im[2] for im in page.get_images(full=True))
             assert sizes[-1] >= 1000, f"page {page.number}: logo is only {sizes[-1]} px; run tools/fix_mono_logo.py"
@@ -547,7 +547,39 @@ def test_cbam2_external_ink_mix_ids_and_labels_per_id():
         lg.validate("ink2_ext", "0001", 0, 1, date=D)
 
 
-@pytest.mark.parametrize("key", ["ink2_int", "ink2_ext"])
+def test_cbam2_peek_internal_jug_ids():
+    # DECISIONS 21: J-PE-SV-001.., the prefix itself has hyphens; one label per jug, at most 999
+    job = lg.build("peek2_int", "7", serial_count=3, date=D, template="mono")
+    assert [i.serial for i in job.items] == ["J-PE-SV-007", "J-PE-SV-008", "J-PE-SV-009"]
+    assert all(i.copies == 1 for i in job.items)
+    for typed in ("10", "010", "J-PE-SV-010", "j-pe-sv-010", "JPESV010", "J PE SV 010"):
+        assert lg.serial_range("peek2_int", typed, 2)[0] == ["J-PE-SV-010", "J-PE-SV-011"], typed
+    with pytest.raises(lg.FieldError, match="past 999"):
+        lg.serial_range("peek2_int", "999", 2)
+    with pytest.raises(lg.FieldError, match="always 1 per Jug ID"):
+        lg.validate("peek2_int", "001", 1, 2, date=D)
+    with pytest.raises(lg.FieldError, match="Jug IDs start with J-PE-SV"):
+        lg.parse_serial("peek2_int", "PM-001")
+    with pytest.raises(lg.FieldError, match=r"for example 001 \(it prints as J-PE-SV-001\)"):
+        lg.parse_serial("peek2_int", "jug")
+    # other prefixes keep working the same (no hyphen inside them)
+    assert lg.serial_range("ink", "IS-4095", 1)[0] == ["IS-4095"]
+    assert lg.serial_range("ink2_int", "BC007", 1)[0] == ["BC007"]
+
+
+def test_cbam2_peek_external_serials_and_labels_per_id():
+    job = lg.build("peek2_ext", "0001", serial_count=2, labels_per_serial=3, date=D, template="mono")
+    assert [i.serial for i in job.items] == ["PM-0001", "PM-0002"] and job.total_labels == 6
+    assert lg.serial_range("peek2_ext", "PM-0012", 1)[0] == ["PM-0012"]
+    assert lg.serial_range("peek2_ext", "12", 1)[0] == ["PM-0012"]
+    with pytest.raises(lg.FieldError, match="start with PM"):
+        lg.parse_serial("peek2_ext", "IS-0001")
+
+
+CBAM2_KEYS = ["ink2_int", "ink2_ext", "peek2_int", "peek2_ext"]
+
+
+@pytest.mark.parametrize("key", CBAM2_KEYS)
 def test_cbam2_is_monochrome_only(key):
     with pytest.raises(ValueError, match="monochrome only"):
         lg.build(key, "1", date=D, template="color")
@@ -555,17 +587,21 @@ def test_cbam2_is_monochrome_only(key):
     assert len(doc) == 1 and pi == ci == 0
 
 
-CBAM2_QR = {
-    "ink2_int": {"Product Name": "CBAM 2 INK", "Bag ID": "BC001", "Manufacture Date": "6/18/2026",
+CBAM2_QR = {  # the ID is filled in per label
+    "ink2_int": {"Product Name": "CBAM 2 INK", "Bag ID": "", "Manufacture Date": "6/18/2026",
                  "Product ID": "IN-2058-1", "Ink Volume": "1 L"},
-    "ink2_ext": {"Product Name": "CBAM 2 INK", "Ink Mix": "IS-0001", "Manufacture Date": "6/18/2026",
+    "ink2_ext": {"Product Name": "CBAM 2 INK", "Ink Mix": "", "Manufacture Date": "6/18/2026",
                  "Product ID": "IN-2058-1", "Ink Volume": "1 L"},
+    "peek2_int": {"Product Name": "CBAM 2 PEEK", "Jug ID": "", "Manufacture Date": "6/18/2026",
+                  "Product ID": "PW-2049-1", "Net. Weight": "1.5 KG"},
+    "peek2_ext": {"Product Name": "CBAM 2 PEEK", "S/N": "", "Manufacture Date": "6/18/2026",
+                  "Product ID": "PW-2049-1", "Net. Weight": "1.5 KG"},
 }
 
 
-@pytest.mark.parametrize("key", ["ink2_int", "ink2_ext"])
+@pytest.mark.parametrize("key", CBAM2_KEYS)
 def test_cbam2_fields_and_qr(key):
-    job = lg.build(key, "1", serial_count=2, date=D, template="mono")
+    job = lg.build(key, "7", serial_count=2, date=D, template="mono")
     for n, item in enumerate(job.items):
         got = json.loads(decode_qr(lg.print_bitmap(item.print_page, 300), 300))
         want = dict(CBAM2_QR[key])
@@ -575,8 +611,7 @@ def test_cbam2_fields_and_qr(key):
     # the placeholders are replaced, the values sit where the placeholders were
     text = job.items[0].print_page.get_text()
     assert "6/18/2026" in text and job.items[0].serial in text
-    other = "IS-0001" if key == "ink2_int" else "BC001"
-    assert other not in text
+    assert cfg.LABEL_TYPES[key].field("serial").placeholder not in text
     # every fixed QR value is printed on the template above "Details"
     lt = cfg.LABEL_TYPES[key]
     page = lg._pdf(lt.mono_pdf)[0]
@@ -613,7 +648,8 @@ def test_ghs_text_on_mono_ink_prints_grey(dpi):
 def test_ghs_text_not_on_colour_or_other_labels():
     page = lg.build("ink", "IS-4095", date=D, template="color").items[0].print_page
     assert "PLACE GHS" not in page.get_text()
-    for key, a in (("peek", dict(start="PM-5087", date=D)), ("cf", PLACEHOLDER_ARGS["cf"])):
+    for key, a in (("peek", dict(start="PM-5087", date=D)), ("cf", PLACEHOLDER_ARGS["cf"]),
+                   ("peek2_int", dict(start="1", date=D)), ("peek2_ext", dict(start="1", date=D))):
         page = lg.build(key, template="mono", **a).items[0].print_page
         assert "PLACE GHS" not in page.get_text()
         # black art in the GHS area (the PEEK / CF box) is not thinned by the grey dither

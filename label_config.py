@@ -166,6 +166,31 @@ LABEL_TYPES = {
         qr_info=(("Product Name", None, "CBAM 2 INK"), ("Ink Mix", "serial", None),
                  ("Manufacture Date", "date", None), ("Product ID", None, "IN-2058-1"),
                  ("Ink Volume", None, "1 L"))),
+    # CBAM 2 PEEK (Adam, 4 Dec 2026; DECISIONS 21): the same rules as CBAM 2 Ink, under PEEK, with no
+    # GHS text. Same field places, frames, black box and QR as the monochrome CBAM 25 PEEK label.
+    "peek2_int": LabelType(
+        key="peek2_int", name="CBAM 2 PEEK (internal)", file_tag="PEEK-CBAM2-Internal",
+        color_page=-1, print_page=-1, mono_page=0, mono_pdf="assets/Internal CBAM 2 PEEK.pdf",
+        serial_prefix="J-PE-SV", serial_format="simple", serial_digits=3, serial_max=999,
+        serial_affix=True, id_name="Jug ID", id_plural="jugs", labels_per_id=1,
+        fields=(
+            FieldSpec("serial", "Jug ID", "J-PE-SV-001", (148.50, _TOP_BASELINE), _RIGHT_TOP),
+            FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
+        ),
+        qr_info=(("Product Name", None, "CBAM 2 PEEK"), ("Jug ID", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "PW-2049-1"),
+                 ("Net. Weight", None, "1.5 KG"))),
+    "peek2_ext": LabelType(
+        key="peek2_ext", name="CBAM 2 PEEK (external)", file_tag="PEEK-CBAM2-External",
+        color_page=-1, print_page=-1, mono_page=0, mono_pdf="assets/External CBAM 2 PEEK.pdf",
+        serial_prefix="PM", serial_format="simple", serial_affix=True,
+        fields=(
+            FieldSpec("serial", "S/N", "PM-5087", (148.50, _TOP_BASELINE), _RIGHT_TOP),
+            FieldSpec("date", "Manufacture Date", "6/18/2026", (148.50, _BOTTOM_BASELINE), _RIGHT_BOTTOM),
+        ),
+        qr_info=(("Product Name", None, "CBAM 2 PEEK"), ("S/N", "serial", None),
+                 ("Manufacture Date", "date", None), ("Product ID", None, "PW-2049-1"),
+                 ("Net. Weight", None, "1.5 KG"))),
 }
 
 # "PLACE GHS STICKER HERE" (Adam, 3 Dec 2026; DECISIONS 19): on monochrome Ink labels, in grey. The

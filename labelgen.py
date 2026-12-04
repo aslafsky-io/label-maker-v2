@@ -160,7 +160,8 @@ def parse_serial(type_key, text):
     s = re.sub(r"\s+", "-", text.strip().upper())
     s = re.sub(r"-+", "-", s)
     if lt.serial_format == "simple":
-        m = re.fullmatch(r"(?:([A-Z]+)-?)?(\d{1,5})", s)
+        # the prefix may itself hold hyphens ("J-PE-SV-001", DECISIONS 21)
+        m = re.fullmatch(r"(?:([A-Z](?:-?[A-Z])*)-?)?(\d{1,5})", s)
         sample = format_serial(lt.serial_prefix, 1 if lt.serial_affix else 4095, None, lt.serial_sep,
                                lt.serial_digits)
         digits = sample[len(lt.serial_prefix) + len(lt.serial_sep):]
@@ -185,7 +186,7 @@ def parse_serial(type_key, text):
             raise FieldError("serial", f"{lt.name} S/Ns always end in -{fixed}. Type just the four digits, "
                                        f"for example 5001.")
         suffix = fixed
-    if prefix is not None and prefix != lt.serial_prefix:
+    if prefix is not None and prefix.replace("-", "") != lt.serial_prefix.replace("-", ""):
         what = "serials" if lt.id_name == "S/N" else f"{lt.id_name}s"
         raise FieldError("serial", f"This {lt.id_name} starts with {prefix}, but {lt.name} {what} start with "
                                    f"{lt.serial_prefix}.")

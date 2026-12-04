@@ -991,3 +991,47 @@ Full pytest (165 pass), screenshots re-captured (`docs\screenshots`), .exe rebui
   - the header button showing an available update
   - the dialog end to end (folder choice, errors, and a simulated .exe update with the restart stubbed out)
 - **Not verified yet:** a real update of the built .exe from a real network share. The first time, publish a test version, then update one PC while watching it. The share path is not set yet; Adam will give it.
+
+---
+
+## 21. CBAM 2 PEEK labels (Adam, 4 Dec 2026)
+
+### 21.1 Decisions (Adam)
+
+- Two new PEEK labels from Adam: `assets\Internal CBAM 2 PEEK.pdf` and `assets\External CBAM 2 PEEK.pdf`. They follow the same rules as the CBAM 2 Ink labels (section 19), under LABEL TYPE = **PEEK**, with **no** "PLACE GHS STICKER HERE".
+- **Internal:** Jug ID **J-PE-SV-001**. "J-PE-SV-" is fixed and the operator types the 3 digits. As with internal Ink there is one label per jug, the number goes up by one each time, and the highest is 999.
+- **External:** S/N **PM-0001**. "PM-" is fixed and the operator types the 4 digits. As with external Ink, it takes the first S/N, the number of S/Ns and labels per S/N.
+
+### 21.2 The templates
+
+- Each is one 288 x 432 pt page with the same 246-rect template QR at `QR_BBOX`. The 9 other drawings are identical to the monochrome CBAM 25 PEEK page. The placeholders are in the same places: `J-PE-SV-001` / `PM-5087` (right column, baseline 104.152) and `6/18/2026` (138.737).
+- Fixed values: title "CBAM 2 PEEK", Product ID "PW-2049-1", Net. Weight "1.5 KG". The headings are "Jug ID" (internal) and "S/N" (external).
+- The enlarged QR area (section 17) is clear on both.
+- **Logo:** the export had downsampled the outline logo to 100 x 100 px again. `tools\fix_mono_logo.py` now covers all five monochrome PDFs and put the 1444 px artwork back:
+  - Internal: sha256 4f00ed9d... -> `54d1432f939404379c25bd11bb0b824cb636348207d00ecf9d4f53e1cee231e9` (186,306 bytes)
+  - External: sha256 748a44f9... -> `f59fb3f6beb17e75958adb0af59de752b9c930eba49c610a6fe500e1aab8ccb3` (186,137 bytes)
+- Both are bundled in the .exe (`label_maker.spec`).
+
+### 21.3 Engine
+
+- New label types `peek2_int` ("CBAM 2 PEEK (internal)": prefix `J-PE-SV`, separator "-", 3 digits up to 999, `id_name` "Jug ID", `id_plural` "jugs", `labels_per_id` 1) and `peek2_ext` ("CBAM 2 PEEK (external)": prefix `PM`, 4 digits, "S/N"). Both have `color_page` -1, so they are monochrome only. `ghs_text` stays off.
+- **Prefixes with hyphens:** the S/N parser now accepts a prefix that contains hyphens. Hyphens don't matter when comparing prefixes, so "10", "010", "J-PE-SV-010", "JPESV010" and "J PE SV 010" all start at J-PE-SV-010. A wrong prefix is refused, for example: "This Jug ID starts with PM, but CBAM 2 PEEK (internal) Jug IDs start with J-PE-SV." The other label types parse exactly as before.
+- **QR:**
+  - Internal: `{"Product Name":"CBAM 2 PEEK","Jug ID":"J-PE-SV-001","Manufacture Date":...,"Product ID":"PW-2049-1","Net. Weight":"1.5 KG"}`
+  - External: the same, with `"S/N":"PM-0001"`.
+  - Module size: 4 dots at 300 dpi, 3 at 203.
+- J-PE-SV-999 fits the field easily. There is no warning for the width.
+
+### 21.4 Window
+
+- The CBAM 25 | CBAM 2 and INTERNAL | EXTERNAL buttons from section 19 now show for PEEK as well, with the same layout and behaviour. They are shared between Ink and PEEK and keyed by family (`FAMILIES` in `app.py`). Carbon Fiber has no buttons.
+- `peek_variant` in settings.json remembers the PEEK label last used, as `ink_variant` does for Ink. Each label keeps its own remembered entries.
+- Internal shows "J-PE-SV-" beside the box, with captions STARTING JUG ID and NUMBER OF JUGS. LABELS PER is hidden, and the summary reads "3 jugs = 3 labels". External shows "PM-" with the usual S/N captions.
+- The summary line for one-label-per-ID types now comes from the type's `id_plural` (ink bags, jugs) instead of a fixed "ink bag".
+
+### 21.5 Tests and verification
+
+- **Engine:** +2 tests (Jug ID numbering, every accepted way of typing it, the 999 limit and refusals; PM- numbering and labels per S/N). The CBAM 2 tests now cover all four labels: monochrome only, field values and QR JSON decoded from the print bitmap, placeholders gone, fixed values on the template, QR area clear, logo resolution. Another test checks that no GHS text appears on CBAM 2 PEEK.
+- **Window:** +1 test for the PEEK buttons, captions, prefixes, summary, generate, and the Ink and PEEK choices remembered separately.
+- **Self-test:** the .exe self-test builds all four CBAM 2 labels and checks that their PDFs are bundled.
+- **Results:** engine 120, window 35, updater 8 and printing 35 tests pass (198). Not run: screenshot re-capture and the .exe self-test. The .exe has not been rebuilt with this change. No CBAM 2 PEEK label has been printed on the Zebra.

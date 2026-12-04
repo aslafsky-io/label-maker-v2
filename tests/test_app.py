@@ -553,13 +553,13 @@ def test_template_buttons(a, monkeypatch):
 def test_ink_buttons_cbam25_and_cbam2(a):
     a._apply_type("ink")
     pump(a)
-    assert a.ink_group.winfo_manager() == "pack"
-    assert a.ink_model_var.get() == "cbam25" and not a.ink_rows[1].winfo_manager()  # no INTERNAL/EXTERNAL
+    assert a.variant_group.winfo_manager() == "pack"
+    assert a.model_var.get() == "cbam25" and not a.variant_rows[1].winfo_manager()  # no INTERNAL/EXTERNAL
     assert a.serial_caption.cget("text") == "STARTING S/N"
-    a.ink_btns["cbam2"].invoke()
+    a.variant_btns["cbam2"].invoke()
     pump(a)
     assert a.type_key == "ink2_int" and a.type_var.get() == "Ink"  # the list still says Ink
-    assert a.ink_rows[1].winfo_manager() == "pack" and a.ink_side_var.get() == "int"
+    assert a.variant_rows[1].winfo_manager() == "pack" and a.side_var.get() == "int"
     assert a.serial_caption.cget("text") == "STARTING BAG ID"
     assert a.count_caption.cget("text") == "NUMBER OF INK BAGS"
     assert not a.per_spin.winfo_manager() and not a.per_caption.winfo_manager()  # one label per bag
@@ -579,7 +579,7 @@ def test_ink_buttons_cbam25_and_cbam2(a):
     assert a.job.template == "mono" and all(i.copies == 1 for i in a.job.items)
     assert "Bag ID 1 of 3" in a.preview_detail.cget("text")
 
-    a.ink_btns["ext"].invoke()
+    a.variant_btns["ext"].invoke()
     pump(a)
     assert a.type_key == "ink2_ext"
     assert a.serial_caption.cget("text") == "STARTING INK MIX ID"
@@ -593,25 +593,76 @@ def test_ink_buttons_cbam25_and_cbam2(a):
     assert a.serial_msg.cget("text") == "IS-0012 to IS-0013"
     assert a.summary.cget("text") == "2 Ink Mix IDs x 3 labels = 6 labels"
 
-    a.ink_btns["cbam25"].invoke()
+    a.variant_btns["cbam25"].invoke()
     pump(a)
-    assert a.type_key == "ink" and not a.ink_rows[1].winfo_manager()
+    assert a.type_key == "ink" and not a.variant_rows[1].winfo_manager()
     assert a.per_spin.winfo_manager() == "grid" and not a.serial_prefix_lbl.winfo_manager()
-    a._apply_type("peek")
+    a._apply_type("cf")
     pump(a)
-    assert not a.ink_group.winfo_manager()
+    assert not a.variant_group.winfo_manager()  # Carbon Fiber has one label only
     # Ink in the list goes back to the Ink label last used, with its own remembered entries
     a.type_var.set("Ink")
     a._apply_type(a._type_key_from_name())
     pump(a)
     assert a.type_key == "ink"
-    a.ink_btns["cbam2"].invoke()
+    a.variant_btns["cbam2"].invoke()
     pump(a)
     assert a.type_key == "ink2_ext" and (a.serial_text(), a.count_var.get(), a.per_var.get()) == ("12", "2", "3")
-    a._apply_type("peek")
+    a._apply_type("cf")
     a.type_var.set("Ink")
     a._apply_type(a._type_key_from_name())
     assert a.type_key == "ink2_ext"
+
+
+def test_peek_buttons_cbam25_and_cbam2(a):
+    # DECISIONS 21: the same buttons under PEEK; Jug IDs J-PE-SV-001.. and S/Ns PM-0001..
+    a.type_var.set("PEEK")
+    a._apply_type(a._type_key_from_name())
+    pump(a)
+    assert a.type_key == "peek" and a.variant_group.winfo_manager() == "pack"
+    assert a.model_var.get() == "cbam25" and not a.variant_rows[1].winfo_manager()
+    a.variant_btns["cbam2"].invoke()
+    pump(a)
+    assert a.type_key == "peek2_int" and a.type_var.get() == "PEEK"
+    assert a.serial_caption.cget("text") == "STARTING JUG ID"
+    assert a.count_caption.cget("text") == "NUMBER OF JUGS"
+    assert not a.per_spin.winfo_manager()  # one label per jug
+    assert a.serial_prefix_lbl.cget("text") == "J-PE-SV-" and a.serial_var.get() == "e.g. 001"
+    assert a.template_var.get() == "mono" and a.template_btns["color"].instate(["disabled"])
+    a._placeholder_clear()
+    a.serial_var.set("7")
+    a.count_var.set("3")
+    pump(a)
+    assert a.serial_msg.cget("text") == "J-PE-SV-007 to J-PE-SV-009"
+    assert a.summary.cget("text") == "3 jugs = 3 labels"
+    a.generate()
+    wait_job(a)
+    assert [i.serial for i in a.job.items] == ["J-PE-SV-007", "J-PE-SV-008", "J-PE-SV-009"]
+    assert "Jug ID 1 of 3" in a.preview_detail.cget("text")
+    a.variant_btns["ext"].invoke()
+    pump(a)
+    assert a.type_key == "peek2_ext" and a.serial_caption.cget("text") == "STARTING S/N"
+    assert a.per_caption.cget("text") == "LABELS PER S/N" and a.per_spin.winfo_manager() == "grid"
+    assert a.serial_prefix_lbl.cget("text") == "PM-" and a.serial_var.get() == "e.g. 0001"
+    a._placeholder_clear()
+    a.serial_var.set("12")
+    a.count_var.set("2")
+    a.per_var.set("3")
+    pump(a)
+    assert a.serial_msg.cget("text") == "PM-0012 to PM-0013"
+    assert a.summary.cget("text") == "2 S/Ns x 3 labels = 6 labels"
+    # Ink keeps its own choice; PEEK in the list goes back to the PEEK label last used
+    a.type_var.set("Ink")
+    a._apply_type(a._type_key_from_name())
+    pump(a)
+    assert a.type_key == "ink" and a.template_var.get() == "color"
+    a.type_var.set("PEEK")
+    a._apply_type(a._type_key_from_name())
+    pump(a)
+    assert a.type_key == "peek2_ext" and (a.serial_text(), a.per_var.get()) == ("12", "3")
+    a.variant_btns["cbam25"].invoke()
+    pump(a)
+    assert a.type_key == "peek" and a.serial_prefix_lbl.winfo_manager() == ""
 
 
 def test_cbam2_is_monochrome_only(a):
@@ -642,7 +693,7 @@ def test_cbam2_remembered_across_restart(a):
     try:
         pump(b, 0.4)
         assert b.type_key == "ink2_ext" and b.serial_text() == "0001" and b.type_var.get() == "Ink"
-        assert b.ink_model_var.get() == "cbam2" and b.ink_side_var.get() == "ext"
+        assert b.model_var.get() == "cbam2" and b.side_var.get() == "ext"
         assert b.template_var.get() == "mono"
     finally:
         b.destroy()
